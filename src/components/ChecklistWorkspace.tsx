@@ -1,0 +1,594 @@
+import { useState } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
+  FileEdit,
+  FileText,
+  RotateCcw,
+  Scale,
+} from 'lucide-react';
+import {
+  APPLICATION_TYPES,
+  ApplicationType,
+  ChecklistCondition,
+  InstitutionCategory,
+} from '../data/nantouChecklistData';
+import {
+  CheckedStateMap,
+  getCategoryProgress,
+  getItemProgress,
+} from '../utils/progress';
+
+type StatusFilter = 'all' | 'pending' | 'completed';
+type AppTypeFilter = 'all' | ApplicationType;
+
+export interface GuidedFormLaunchPayload {
+  categoryId: InstitutionCategory['id'];
+  applicationType: ApplicationType;
+  itemId: string;
+  itemTitle: string;
+  conditionId: string;
+  targetPurpose: '新設立開業登記' | '登記事項變更' | '歇業申請';
+  subType?: string;
+}
+
+interface ChecklistWorkspaceProps {
+  categories: InstitutionCategory[];
+  selectedCategoryId: InstitutionCategory['id'];
+  selectedAppType: AppTypeFilter;
+  expandedItemIds: Record<string, boolean>;
+  checkedMap: CheckedStateMap;
+  returnedFromFormNotice: string | null;
+  onDismissNotice: () => void;
+  onSelectCategory: (categoryId: InstitutionCategory['id']) => void;
+  onSelectAppType: (appType: AppTypeFilter) => void;
+  onToggleExpandItem: (itemId: string) => void;
+  onToggleCondition: (conditionId: string) => void;
+  onClearItem: (conditionIds: string[]) => void;
+  onOpenFormForCategory: (categoryId: InstitutionCategory['id']) => void;
+  onLaunchGuidedForm: (payload: GuidedFormLaunchPayload) => void;
+}
+
+export function ChecklistWorkspace({
+  categories,
+  selectedCategoryId,
+  selectedAppType,
+  expandedItemIds,
+  checkedMap,
+  returnedFromFormNotice,
+  onDismissNotice,
+  onSelectCategory,
+  onSelectAppType,
+  onToggleExpandItem,
+  onToggleCondition,
+  onClearItem,
+  onOpenFormForCategory,
+  onLaunchGuidedForm,
+}: ChecklistWorkspaceProps) {
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [subTypeFilter, setSubTypeFilter] = useState<string>('all');
+
+  const activeCategory =
+    categories.find((cat) => cat.id === selectedCategoryId) ?? categories[0];
+
+  const categoryStats = activeCategory
+    ? getCategoryProgress(activeCategory, checkedMap)
+    : { completed: 0, total: 0, percentage: 0, isComplete: false };
+
+  const showAlliedSubFilter = activeCategory?.id === 'allied';
+  const alliedSubOptions = [
+    'all',
+    '共通項目',
+    '醫事檢驗所',
+    '醫事放射所',
+    '驗光所',
+    '物理治療所',
+    '職能治療所',
+  ];
+
+  const visibleItems = activeCategory
+    ? activeCategory.items.filter((item) => {
+        if (
+          selectedAppType !== 'all' &&
+          item.applicationType !== selectedAppType
+        ) {
+          return false;
+        }
+        if (
+          showAlliedSubFilter &&
+          subTypeFilter !== 'all' &&
+          item.subType !== subTypeFilter
+        ) {
+          return false;
+        }
+        if (statusFilter === 'all') return true;
+        const itemStats = getItemProgress(item, checkedMap);
+        if (statusFilter === 'completed') return itemStats.isComplete;
+        return !itemStats.isComplete;
+      })
+    : [];
+
+  const handleConditionFormAction = (
+    itemId: string,
+    itemTitle: string,
+    applicationType: ApplicationType,
+    subType: string | undefined,
+    condition: ChecklistCondition,
+  ) => {
+    const defaultPurpose =
+      applicationType === '變更'
+        ? '登記事項變更'
+        : applicationType === '歇業'
+          ? '歇業申請'
+          : '新設立開業登記';
+
+    onLaunchGuidedForm({
+      categoryId: activeCategory.id,
+      applicationType,
+      itemId,
+      itemTitle,
+      conditionId: condition.id,
+      targetPurpose: condition.targetPurpose ?? defaultPurpose,
+      subType,
+    });
+  };
+
+  return (
+    <div className="space-y-8">
+      {/* Return-from-form Confirmation Notice */}
+      {returnedFromFormNotice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-base text-emerald-950"
+        >
+          <div className="flex items-center gap-2.5 font-medium">
+            <CheckCircle2
+              className="h-5 w-5 shrink-0 text-emerald-700"
+              aria-hidden="true"
+            />
+            <span>{returnedFromFormNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onDismissNotice}
+            className="min-h-[44px] rounded-lg px-3 py-1.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-100"
+          >
+            關閉提示
+          </button>
+        </div>
+      )}
+
+      {/* Category & Application Type Selector Header */}
+      <section
+        aria-labelledby="checklist-category-heading"
+        className="rounded-xl border border-slate-200 bg-white p-6"
+      >
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium text-teal-800">
+              {activeCategory?.authority ?? '南投縣政府衛生局醫政科'}
+            </p>
+            <h1
+              id="checklist-category-heading"
+              className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl"
+            >
+              申辦項目檢核清單
+            </h1>
+            <p className="text-base text-slate-600">
+              先選擇機構類別與申辦階段（開業／變更／歇業），遇到「提具申請書」步驟可直接跳轉填表，完成後自動返回接續檢核。
+            </p>
+          </div>
+
+          <div className="flex flex-col items-start gap-2 md:items-end">
+            <div className="text-left md:text-right">
+              <div className="font-tabular text-2xl font-bold text-slate-900">
+                {categoryStats.percentage}%
+              </div>
+              <div className="font-tabular text-base text-slate-600">
+                {categoryStats.completed} / {categoryStats.total} 項條件已達成
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {activeCategory && (
+                <button
+                  type="button"
+                  onClick={() => onOpenFormForCategory(activeCategory.id)}
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-teal-700 bg-teal-50 px-4 py-2 text-base font-semibold text-teal-900 transition-colors hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                >
+                  <FileText className="h-4 w-4" aria-hidden="true" />
+                  填寫「{activeCategory.shortName}」申請表
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Category Tabs */}
+        <div
+          role="tablist"
+          aria-label="醫療與醫事機構類別"
+          className="mt-6 flex flex-wrap gap-2 border-t border-slate-100 pt-5"
+        >
+          {categories.map((category) => {
+            const stats = getCategoryProgress(category, checkedMap);
+            const isSelected = category.id === activeCategory?.id;
+
+            return (
+              <button
+                key={category.id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                onClick={() => {
+                  onSelectCategory(category.id);
+                  setStatusFilter('all');
+                  setSubTypeFilter('all');
+                }}
+                className={`inline-flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg border px-4 py-2 text-base font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                  isSelected
+                    ? 'border-teal-700 bg-teal-700 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <span>{category.name}</span>
+                <span
+                  className={`font-tabular text-sm ${
+                    isSelected ? 'text-teal-100' : 'text-slate-500'
+                  }`}
+                >
+                  {stats.completed}/{stats.total}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Application Type Tabs: 開業 / 變更 / 歇業 */}
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+          <span className="mr-1 text-base font-medium text-slate-700">
+            申辦階段：
+          </span>
+          {(['all', ...APPLICATION_TYPES] as const).map((typeKey) => {
+            const active = selectedAppType === typeKey;
+            const label = typeKey === 'all' ? '全部階段' : `${typeKey}申請`;
+            return (
+              <button
+                key={typeKey}
+                type="button"
+                onClick={() => onSelectAppType(typeKey)}
+                className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-lg border px-4 py-2 text-base font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                  active
+                    ? 'border-slate-900 bg-slate-900 text-white'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Allied Health Institution Sub-Type Selector */}
+        {showAlliedSubFilter && (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+            <span className="mr-1 text-base font-medium text-slate-700">
+              醫事機構細分：
+            </span>
+            {alliedSubOptions.map((sub) => {
+              const active = subTypeFilter === sub;
+              return (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => setSubTypeFilter(sub)}
+                  className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-lg border px-3.5 py-2 text-base font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                    active
+                      ? 'border-teal-800 bg-teal-50 text-teal-900'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {sub === 'all' ? '全部醫事機構' : sub}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Filter & Status Bar */}
+      {activeCategory && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-0.5">
+            <h2 className="text-xl font-bold text-slate-900">
+              {activeCategory.name}
+              {selectedAppType !== 'all' ? `・${selectedAppType}申請` : ''}
+            </h2>
+            <p className="text-base text-slate-600">
+              {activeCategory.description}
+            </p>
+          </div>
+
+          <div
+            aria-label="項目狀態篩選"
+            className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-100 p-1"
+          >
+            {(
+              [
+                { key: 'all', label: '全部項目' },
+                { key: 'pending', label: '尚未完成' },
+                { key: 'completed', label: '已完成' },
+              ] as const
+            ).map((tab) => {
+              const active = statusFilter === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.key)}
+                  className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-md px-3.5 py-2 text-base font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Application Items Accordion List */}
+      <section aria-label="申辦項目列表" className="space-y-4">
+        {!activeCategory || visibleItems.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+            <p className="text-lg font-semibold text-slate-800">
+              目前尚無此類別的申辦項目資料
+            </p>
+            <p className="mt-2 text-base text-slate-600">
+              {statusFilter !== 'all' ||
+              subTypeFilter !== 'all' ||
+              selectedAppType !== 'all'
+                ? '目前篩選條件下沒有相符的申辦項目，您可以重設篩選檢視全部項目。'
+                : '此機構類別目前未設定公開示範項目。'}
+            </p>
+            {(statusFilter !== 'all' ||
+              subTypeFilter !== 'all' ||
+              selectedAppType !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter('all');
+                  setSubTypeFilter('all');
+                  onSelectAppType('all');
+                }}
+                className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-5 py-2 text-base font-medium text-slate-800 transition-colors hover:bg-slate-50"
+              >
+                顯示全部項目
+              </button>
+            )}
+          </div>
+        ) : (
+          visibleItems.map((item) => {
+            const isExpanded = Boolean(expandedItemIds[item.id]);
+            const itemStats = getItemProgress(item, checkedMap);
+            const conditionIds = item.conditions.map((c) => c.id);
+
+            return (
+              <article
+                key={item.id}
+                id={`item-${item.id}`}
+                className="scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 bg-white"
+              >
+                {/* Accordion Header */}
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  aria-controls={`panel-${item.id}`}
+                  onClick={() => onToggleExpandItem(item.id)}
+                  className="flex min-h-[72px] w-full items-start justify-between gap-4 px-6 py-5 text-left transition-colors duration-150 hover:bg-slate-50/70 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-teal-700"
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-base font-bold text-teal-800">
+                        [{item.applicationType}]
+                      </span>
+                      <h3 className="text-lg font-bold text-slate-900 sm:text-xl">
+                        {item.title}
+                      </h3>
+                      {item.subType && (
+                        <span className="text-sm font-medium text-slate-500">
+                          · {item.subType}
+                        </span>
+                      )}
+                      {itemStats.isComplete && (
+                        <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold text-emerald-800">
+                          <CheckCircle2
+                            className="h-4 w-4 text-emerald-700"
+                            aria-hidden="true"
+                          />
+                          已完成
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-base leading-relaxed text-slate-600">
+                      {item.summary}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm font-medium text-slate-500">
+                      {item.checklistFormName && (
+                        <span className="flex items-center gap-1.5 text-teal-800">
+                          <ClipboardCheck
+                            className="h-4 w-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>對應自評／查核表：{item.checklistFormName}</span>
+                        </span>
+                      )}
+                      <span className="flex items-center gap-1.5">
+                        <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>法規依據：{item.legalSummary}</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-4 pt-1">
+                    <span
+                      className={`font-tabular whitespace-nowrap text-base font-semibold ${
+                        itemStats.isComplete
+                          ? 'text-emerald-700'
+                          : 'text-slate-700'
+                      }`}
+                    >
+                      {itemStats.completed} / {itemStats.total} 已達成
+                    </span>
+                    {isExpanded ? (
+                      <ChevronUp
+                        className="h-5 w-5 text-slate-500"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <ChevronDown
+                        className="h-5 w-5 text-slate-500"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                </button>
+
+                {/* Accordion Panel */}
+                {isExpanded && (
+                  <div
+                    id={`panel-${item.id}`}
+                    className="border-t border-slate-200 bg-slate-50/40 px-6 py-5"
+                  >
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-base text-slate-600">
+                        參考來源：{item.reference}
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => onClearItem(conditionIds)}
+                        disabled={itemStats.completed === 0}
+                        className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-4 py-2 text-base font-medium text-slate-700 transition-colors duration-150 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                      >
+                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                        清除本項勾選
+                      </button>
+                    </div>
+
+                    <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                      {item.conditions.map((condition, index) => {
+                        const isChecked = Boolean(checkedMap[condition.id]);
+
+                        return (
+                          <li
+                            key={condition.id}
+                            className={`transition-colors duration-150 ${
+                              isChecked ? 'bg-emerald-50/35' : ''
+                            }`}
+                          >
+                            <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-start sm:justify-between">
+                              <label className="flex min-h-[48px] flex-1 cursor-pointer items-start gap-4 focus-within:outline-none">
+                                <span className="relative mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() =>
+                                      onToggleCondition(condition.id)
+                                    }
+                                    className="peer sr-only"
+                                  />
+                                  <span
+                                    aria-hidden="true"
+                                    className={`flex h-6 w-6 items-center justify-center rounded-md border transition-colors duration-150 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-teal-700 ${
+                                      isChecked
+                                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                                        : 'border-slate-400 bg-white text-transparent'
+                                    }`}
+                                  >
+                                    <Check className="h-4 w-4 stroke-[2.5]" />
+                                  </span>
+                                </span>
+
+                                <span className="min-w-0 flex-1 space-y-1.5">
+                                  <span className="flex flex-wrap items-baseline gap-2">
+                                    <span
+                                      className={`text-base font-medium leading-relaxed ${
+                                        isChecked
+                                          ? 'text-slate-500 line-through'
+                                          : 'text-slate-900'
+                                      }`}
+                                    >
+                                      {index + 1}. {condition.label}
+                                    </span>
+                                    {isChecked && (
+                                      <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-emerald-700">
+                                        已達成
+                                      </span>
+                                    )}
+                                  </span>
+
+                                  {(condition.legalBasis || condition.note) && (
+                                    <span className="block space-y-1 text-base leading-relaxed text-slate-600">
+                                      {condition.legalBasis && (
+                                        <span className="block text-slate-700">
+                                          <strong className="font-semibold text-slate-900">
+                                            補充說明（法規規定）：
+                                          </strong>
+                                          {condition.legalBasis}
+                                        </span>
+                                      )}
+                                      {condition.note && (
+                                        <span className="block text-slate-500">
+                                          實務提示：{condition.note}
+                                        </span>
+                                      )}
+                                    </span>
+                                  )}
+                                </span>
+                              </label>
+
+                              {condition.isFormCondition && (
+                                <div className="shrink-0 pl-10 sm:pl-0">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleConditionFormAction(
+                                        item.id,
+                                        item.title,
+                                        item.applicationType,
+                                        item.subType,
+                                        condition,
+                                      )
+                                    }
+                                    className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-lg bg-teal-700 px-4 py-2 text-base font-semibold text-white transition-colors hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                                  >
+                                    <FileEdit
+                                      className="h-4 w-4"
+                                      aria-hidden="true"
+                                    />
+                                    前往填寫申請表
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
+      </section>
+    </div>
+  );
+}
