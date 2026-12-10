@@ -1,5 +1,14 @@
 export type ApplicationType = '開業' | '變更' | '歇業';
 
+export interface ChecklistSubCondition {
+  id: string;
+  section?: string;
+  label: string;
+  requiredMark?: boolean;
+  legalBasis?: string;
+  note?: string;
+}
+
 export interface ChecklistCondition {
   id: string;
   label: string;
@@ -7,6 +16,10 @@ export interface ChecklistCondition {
   legalBasis?: string;
   isFormCondition?: boolean;
   targetPurpose?: '新設立開業登記' | '登記事項變更' | '歇業申請';
+  // 可向下展開的次級檢核項目（次級檢核全部完成時，此主項目同步完成）
+  subConditions?: ChecklistSubCondition[];
+  attachmentPdfUrl?: string;
+  attachmentPdfLabel?: string;
 }
 
 export interface ApplicationItem {
@@ -252,6 +265,82 @@ export const NANTOU_HEALTH_CATEGORIES: InstitutionCategory[] = [
             id: 'clinic-open-2',
             label: '填妥「醫療機構基本資料卡」及「診所設立（變更）申請自評表」',
             legalBasis: '《醫療機構設置標準》第 9 條（診所設置標準應符合附表七規定）',
+            note: '請展開下方次級檢核逐一核對「診療科別、人員、基本設施、其他」各項自評標準（標示「＊」為自評表必填項目），次級檢核全數完成後本項即自動達成。',
+            attachmentPdfUrl: '/assets/aistudio/1-05__________________11387a18.pdf',
+            attachmentPdfLabel: '檢視「南投縣政府衛生局診所設立（變更）申請自評表」原表 PDF',
+            subConditions: [
+              {
+                id: 'clinic-open-2-sub-0',
+                section: '表頭與基本資料',
+                requiredMark: true,
+                label: '填妥「醫療機構基本資料卡」及自評表表頭（醫療機構名稱、地址、負責醫師姓名、聯絡人、電話）',
+                note: '自評表內「＊」記號為必填項目，其餘依實際設置情況據實填寫；表尾須簽章並填寫日期。',
+              },
+              {
+                id: 'clinic-open-2-sub-1',
+                section: '一、診療科別',
+                requiredMark: true,
+                label: '填寫設置科別（西／中／牙醫一般科或專科）、診間間數、市招符合及是否為聯合診所（檢附共同契約書）',
+                legalBasis: '依負責醫師所屬專科別核准，各診療科別應有專科醫師 1 人以上；聯合診所為二家以上醫療機構在同一地址設置，須送共同契約書。',
+                note: '對應自評表「現況資料」＊1～＊5 並勾選自評合格／不合格。',
+              },
+              {
+                id: 'clinic-open-2-sub-2',
+                section: '二、人員（一）醫師',
+                requiredMark: true,
+                label: '填妥負責醫師（應經二年以上醫師訓練）及各科專科醫師姓名、專科證書字號與醫師配置',
+                legalBasis: '一般／中／牙醫診所應有醫師 1 人以上；專科診所應有該科專科醫師 1 人以上；設血液透析床者，每 15 床（台）應有醫師 1 名。',
+                note: '對應自評表＊1 負責醫師姓名、＊2 專科醫師姓名／科別與證書字號。',
+              },
+              {
+                id: 'clinic-open-2-sub-3',
+                section: '二、人員（二）護理人員',
+                requiredMark: true,
+                label: '填報醫師與護理人員數並確認均已執業登記（門診每 2 診間應有 1 人；觀察病床／手術室／產房／供應室應有 1 人；產科或血液透析床每 4 床應有 1 人）',
+                legalBasis: '未設護理人員者，護理工作之執行應符合護理人員專業法規；設有產科病房、嬰兒室者全天 24 小時應有護理人員提供服務。',
+                note: '對應自評表＊1 醫師人數、＊2 護理人員數及＊上述人員均已執業登記（是／否）。',
+              },
+              {
+                id: 'clinic-open-2-sub-4',
+                section: '二、人員（三）其他人員',
+                requiredMark: false,
+                label: '依業務需要填報物理／職能／語言／醫檢／放射／藥事／聽力／中藥人員（藥事法第 103 條第 1 項）／齒模及牙體技術人員人數與執業登記',
+                legalBasis: '診所視業務需要設置物理治療、職能治療、語言治療、檢驗、放射、調劑、聽覺評估、復健等設施，除由醫師親自執行者外，應各設置所屬項目專業人員 1 人。',
+                note: '確認第 1～10 類專業人員人數及上列人員均已執業登記。',
+              },
+              {
+                id: 'clinic-open-2-sub-5',
+                section: '三、設施（一）基本設施－核心項目',
+                requiredMark: true,
+                label: '確認獨立診療室及候診場所（含適當隔音、入口門與檢查處置隔簾）、觀察病床（9 床以下）、病歷專人管理（電子病歷免）、洗手及急救設備藥品',
+                legalBasis: '《醫療機構設置標準》第 9 條附表七（診療室及藥局應有手部衛生／洗手設備，並依業務內容備有急救設備及急救藥品）。',
+                note: '對應自評表＊診療室／候診場所、＊觀察病床數、＊2 專人管理病歷、＊3 診間及藥局洗手設備、＊4 急救設備及藥品。',
+              },
+              {
+                id: 'clinic-open-2-sub-6',
+                section: '三、設施（一）基本設施－選設與外包',
+                requiredMark: false,
+                label: '依實際設立勾選藥局（獨立區隔 ≥6㎡、洗滌設備、專用冷藏冰箱置溫度計）、檢驗／放射（原委會防護合格與設備執照）、門診手術／產房／洗腎／復健設施（無障礙勘驗合格函）及外包業務',
+                legalBasis: '復健治療設施：物理 ≥45㎡、職能 ≥30㎡、併設 ≥60㎡、語言或聽覺 ≥15㎡，須附縣府無障礙設施勘驗合格函；門診手術室與血液透析室須具備規定週邊與急救設備。',
+                note: '對應自評表「三、設施」現況資料 1（選設勾選）、4～5 原委會紀錄與執照、7 復健無障礙函、8 是否有外包業務。',
+              },
+              {
+                id: 'clinic-open-2-sub-7',
+                section: '四、其他－建物構造、環境衛生與消防',
+                requiredMark: true,
+                label: '確認建築物符合規定（G3 使用執照／南投縣免辦理變更使用執照規則／60 年 12 月 22 日前舊建物證明）、環境寬敞通風採光、病媒防治、2 支滅火器消防設施及必要時緊急供電',
+                legalBasis: '建築物構造符合建築法有關規定；設有門診手術室、產房、嬰兒室者，應有緊急供電設備。',
+                note: '對應自評表「四、其他」1、＊1、＊2、＊3 及（視需要）＊4 緊急供電設備。',
+              },
+              {
+                id: 'clinic-open-2-sub-8',
+                section: '四、其他－消毒、水質、廢棄物與填表簽章',
+                requiredMark: true,
+                label: '確認清潔消毒設備與醫療廢棄物委託處理合約（設 3 科別以上須提報環保局事業廢棄物清理計畫書）、牙醫漱口水質合格，並完成表尾填表人簽章與填表日期',
+                legalBasis: '牙醫診所漱口用水應符合飲用水水質標準之規定；醫療廢棄物須妥善處理並備委託處理合約。',
+                note: '對應自評表「四、其他」5、＊6 及頁尾「填表人簽章／填表日期」。',
+              },
+            ],
           },
           {
             id: 'clinic-open-3',

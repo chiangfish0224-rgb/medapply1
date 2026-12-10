@@ -5,8 +5,10 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
+  ExternalLink,
   FileEdit,
   FileText,
+  ListChecks,
   RotateCcw,
   Scale,
 } from 'lucide-react';
@@ -61,6 +63,10 @@ interface ChecklistWorkspaceProps {
   onSelectAppType: (appType: AppTypeFilter) => void;
   onToggleExpandItem: (itemId: string) => void;
   onToggleCondition: (conditionId: string) => void;
+  onToggleAllSubConditions: (
+    parentCondition: ChecklistCondition,
+    checked: boolean,
+  ) => void;
   onClearItem: (conditionIds: string[]) => void;
   onOpenFormForCategory: (categoryId: InstitutionCategory['id']) => void;
   onLaunchGuidedForm: (payload: GuidedFormLaunchPayload) => void;
@@ -105,6 +111,7 @@ export function ChecklistWorkspace({
   onSelectAppType,
   onToggleExpandItem,
   onToggleCondition,
+  onToggleAllSubConditions,
   onClearItem,
   onOpenFormForCategory,
   onLaunchGuidedForm,
@@ -123,6 +130,19 @@ export function ChecklistWorkspace({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [subTypeFilter, setSubTypeFilter] = useState<string>('all');
   const [onlyConfirmedApplicable, setOnlyConfirmedApplicable] = useState(false);
+  // 預設將診所開業第 2 條「診所設立（變更）申請自評表」次級檢核向下展開，亦可手動收合
+  const [expandedSubConditionIds, setExpandedSubConditionIds] = useState<
+    Record<string, boolean>
+  >({
+    'clinic-open-2': true,
+  });
+
+  const handleToggleSubExpand = (conditionId: string) => {
+    setExpandedSubConditionIds((prev) => ({
+      ...prev,
+      [conditionId]: !prev[conditionId],
+    }));
+  };
 
   const activeCategory =
     categories.find((cat) => cat.id === selectedCategoryId) ?? categories[0];
@@ -531,7 +551,11 @@ export function ChecklistWorkspace({
           visibleItems.map((item) => {
             const isExpanded = Boolean(expandedItemIds[item.id]);
             const itemStats = getItemProgress(item, checkedMap);
-            const conditionIds = item.conditions.map((c) => c.id);
+            // 清除整項勾選時，一併清除主條件與其所有次級檢核 ID
+            const conditionIds = item.conditions.flatMap((c) => [
+              c.id,
+              ...(c.subConditions?.map((sub) => sub.id) ?? []),
+            ]);
 
             return (
               <article
@@ -640,6 +664,14 @@ export function ChecklistWorkspace({
                       {item.conditions.map((condition, index) => {
                         const isChecked = Boolean(checkedMap[condition.id]);
                         const confirmed = applicabilityMap[condition.id];
+                        const subConditions = condition.subConditions ?? [];
+                        const hasSubConditions = subConditions.length > 0;
+                        const subCompleted = subConditions.filter((sub) =>
+                          Boolean(checkedMap[sub.id]),
+                        ).length;
+                        const isSubExpanded = Boolean(
+                          expandedSubConditionIds[condition.id],
+                        );
 
                         return (
                           <li
@@ -728,8 +760,45 @@ export function ChecklistWorkspace({
                                 </span>
                               </label>
 
-                              {condition.isFormCondition && (
-                                <div className="shrink-0 pl-10 sm:pl-0">
+                              <div className="flex shrink-0 flex-wrap items-center gap-2 pl-10 sm:pl-0">
+                                {hasSubConditions && (
+                                  <button
+                                    type="button"
+                                    aria-expanded={isSubExpanded}
+                                    onClick={() =>
+                                      handleToggleSubExpand(condition.id)
+                                    }
+                                    className={`inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                                      isSubExpanded
+                                        ? 'border-teal-700 bg-teal-50 text-teal-900'
+                                        : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    <ListChecks
+                                      className="h-4 w-4 text-teal-700"
+                                      aria-hidden="true"
+                                    />
+                                    <span className="font-tabular">
+                                      {isSubExpanded
+                                        ? '收合次級檢核'
+                                        : '展開次級檢核'}
+                                      （{subCompleted}/{subConditions.length}）
+                                    </span>
+                                    {isSubExpanded ? (
+                                      <ChevronUp
+                                        className="h-4 w-4"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <ChevronDown
+                                        className="h-4 w-4"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                  </button>
+                                )}
+
+                                {condition.isFormCondition && (
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -749,9 +818,151 @@ export function ChecklistWorkspace({
                                     />
                                     前往填寫申請表
                                   </button>
-                                </div>
-                              )}
+                                )}
+                              </div>
                             </div>
+
+                            {/* 向下展開自評表次級檢核區：全數勾選後同步完成主條件 */}
+                            {hasSubConditions && isSubExpanded && (
+                              <div className="border-t border-slate-200 bg-slate-50/75 px-4 py-4 sm:pl-14">
+                                <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-base font-bold text-slate-900">
+                                      診所設立（變更）申請自評表・次級檢核
+                                    </span>
+                                    <span
+                                      className={`font-tabular rounded border px-2 py-0.5 text-sm font-semibold ${
+                                        subCompleted === subConditions.length
+                                          ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                          : 'border-slate-300 bg-white text-slate-700'
+                                      }`}
+                                    >
+                                      {subCompleted === subConditions.length
+                                        ? `已完成 ${subCompleted}/${subConditions.length} 項，本主項目已自動完成`
+                                        : `進度 ${subCompleted}/${subConditions.length} 項（全數完成將自動勾選第 ${index + 1} 項）`}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {condition.attachmentPdfUrl && (
+                                      <a
+                                        href={condition.attachmentPdfUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-teal-700 bg-white px-3 py-1.5 text-sm font-semibold text-teal-900 transition-colors hover:bg-teal-50"
+                                      >
+                                        <ExternalLink
+                                          className="h-4 w-4"
+                                          aria-hidden="true"
+                                        />
+                                        檢視原表 PDF
+                                      </a>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onToggleAllSubConditions(
+                                          condition,
+                                          subCompleted < subConditions.length,
+                                        )
+                                      }
+                                      className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-100"
+                                    >
+                                      <CheckCircle2
+                                        className="h-4 w-4 text-teal-700"
+                                        aria-hidden="true"
+                                      />
+                                      {subCompleted === subConditions.length
+                                        ? '清除次級勾選'
+                                        : '全部完成次級檢核'}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                                  {subConditions.map((sub, subIdx) => {
+                                    const isSubChecked = Boolean(
+                                      checkedMap[sub.id],
+                                    );
+                                    return (
+                                      <li
+                                        key={sub.id}
+                                        className={`transition-colors ${
+                                          isSubChecked ? 'bg-emerald-50/35' : ''
+                                        }`}
+                                      >
+                                        <label className="flex min-h-[48px] cursor-pointer items-start gap-3.5 px-4 py-3">
+                                          <span className="relative mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
+                                            <input
+                                              type="checkbox"
+                                              checked={isSubChecked}
+                                              onChange={() =>
+                                                onToggleCondition(sub.id)
+                                              }
+                                              className="peer sr-only"
+                                            />
+                                            <span
+                                              aria-hidden="true"
+                                              className={`flex h-5 w-5 items-center justify-center rounded border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-teal-700 ${
+                                                isSubChecked
+                                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                                  : 'border-slate-400 bg-white text-transparent'
+                                              }`}
+                                            >
+                                              <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                                            </span>
+                                          </span>
+
+                                          <span className="min-w-0 flex-1 space-y-1">
+                                            <span className="flex flex-wrap items-center gap-2">
+                                              {sub.section && (
+                                                <span className="rounded border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                                                  {sub.section}
+                                                </span>
+                                              )}
+                                              {sub.requiredMark && (
+                                                <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-900">
+                                                  ＊必填項目
+                                                </span>
+                                              )}
+                                              {isSubChecked && (
+                                                <span className="text-xs font-semibold text-emerald-700">
+                                                  已達成
+                                                </span>
+                                              )}
+                                            </span>
+
+                                            <span
+                                              className={`block text-base font-medium leading-relaxed ${
+                                                isSubChecked
+                                                  ? 'text-slate-500 line-through'
+                                                  : 'text-slate-900'
+                                              }`}
+                                            >
+                                              {index + 1}-{subIdx + 1}. {sub.label}
+                                            </span>
+
+                                            {sub.legalBasis && (
+                                              <span className="block text-sm leading-relaxed text-slate-700">
+                                                <strong className="font-semibold text-slate-900">
+                                                  標準與說明：
+                                                </strong>
+                                                {sub.legalBasis}
+                                              </span>
+                                            )}
+                                            {sub.note && (
+                                              <span className="block text-sm leading-relaxed text-slate-500">
+                                                對照欄位：{sub.note}
+                                              </span>
+                                            )}
+                                          </span>
+                                        </label>
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              </div>
+                            )}
                           </li>
                         );
                       })}

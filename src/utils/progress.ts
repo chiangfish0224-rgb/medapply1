@@ -1,6 +1,7 @@
 import {
   ApplicationItem,
   ApplicationType,
+  ChecklistCondition,
   InstitutionCategory,
 } from '../data/nantouChecklistData';
 
@@ -150,6 +151,91 @@ export function saveCheckedState(checkedMap: CheckedStateMap): void {
   } catch {
     // Ignore storage errors
   }
+}
+
+// 切換單一主條件或次級檢核狀態：次級檢核全數完成時主條件同步完成，取消任一次級時主條件同步取消
+export function toggleConditionWithChildren(
+  prev: CheckedStateMap,
+  targetId: string,
+  categories: InstitutionCategory[],
+): CheckedStateMap {
+  const next: CheckedStateMap = { ...prev };
+
+  for (const category of categories) {
+    for (const item of category.items) {
+      for (const condition of item.conditions) {
+        if (condition.id === targetId) {
+          const nextChecked = !Boolean(prev[condition.id]);
+          if (nextChecked) {
+            next[condition.id] = true;
+          } else {
+            delete next[condition.id];
+          }
+          if (condition.subConditions && condition.subConditions.length > 0) {
+            for (const sub of condition.subConditions) {
+              if (nextChecked) {
+                next[sub.id] = true;
+              } else {
+                delete next[sub.id];
+              }
+            }
+          }
+          return next;
+        }
+
+        if (condition.subConditions && condition.subConditions.length > 0) {
+          const matchedSub = condition.subConditions.find(
+            (sub) => sub.id === targetId,
+          );
+          if (matchedSub) {
+            if (prev[targetId]) {
+              delete next[targetId];
+            } else {
+              next[targetId] = true;
+            }
+            const allSubComplete = condition.subConditions.every((sub) =>
+              Boolean(next[sub.id]),
+            );
+            if (allSubComplete) {
+              next[condition.id] = true;
+            } else {
+              delete next[condition.id];
+            }
+            return next;
+          }
+        }
+      }
+    }
+  }
+
+  if (next[targetId]) {
+    delete next[targetId];
+  } else {
+    next[targetId] = true;
+  }
+  return next;
+}
+
+// 批次勾選或清除某主條件下全部次級檢核，並同步更新主條件完成狀態
+export function setSubConditionsBulk(
+  prev: CheckedStateMap,
+  parentCondition: ChecklistCondition,
+  checked: boolean,
+): CheckedStateMap {
+  const next: CheckedStateMap = { ...prev };
+  const subs = parentCondition.subConditions ?? [];
+  if (checked) {
+    next[parentCondition.id] = true;
+    for (const sub of subs) {
+      next[sub.id] = true;
+    }
+  } else {
+    delete next[parentCondition.id];
+    for (const sub of subs) {
+      delete next[sub.id];
+    }
+  }
+  return next;
 }
 
 export function loadDraftMeta(): DraftMeta | null {

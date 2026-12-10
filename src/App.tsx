@@ -16,6 +16,7 @@ import {
 import { ActiveView, TopNav } from './components/TopNav';
 import {
   ApplicationType,
+  ChecklistCondition,
   InstitutionCategory,
   NANTOU_HEALTH_CATEGORIES,
 } from './data/nantouChecklistData';
@@ -47,6 +48,8 @@ import {
   parseDraftSnapshotJson,
   saveCheckedState,
   saveDraftMeta,
+  setSubConditionsBulk,
+  toggleConditionWithChildren,
 } from './utils/progress';
 import {
   PublicGuidelineDoc,
@@ -312,16 +315,20 @@ export default function App() {
     }));
   };
 
+  // 支援主條件與次級檢核雙向聯動：次級全數勾選後主條件自動完成
   const handleToggleCondition = (conditionId: string) => {
-    setCheckedMap((prev) => {
-      const next = { ...prev };
-      if (next[conditionId]) {
-        delete next[conditionId];
-      } else {
-        next[conditionId] = true;
-      }
-      return next;
-    });
+    setCheckedMap((prev) =>
+      toggleConditionWithChildren(prev, conditionId, NANTOU_HEALTH_CATEGORIES),
+    );
+  };
+
+  const handleToggleAllSubConditions = (
+    parentCondition: ChecklistCondition,
+    checked: boolean,
+  ) => {
+    setCheckedMap((prev) =>
+      setSubConditionsBulk(prev, parentCondition, checked),
+    );
   };
 
   const handleClearItem = (conditionIds: string[]) => {
@@ -509,6 +516,7 @@ export default function App() {
             onSelectAppType={setSelectedAppType}
             onToggleExpandItem={handleToggleExpandItem}
             onToggleCondition={handleToggleCondition}
+            onToggleAllSubConditions={handleToggleAllSubConditions}
             onClearItem={handleClearItem}
             onOpenFormForCategory={handleOpenFormForCategory}
             onLaunchGuidedForm={handleLaunchGuidedForm}

@@ -2,6 +2,7 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
+  ClipboardList,
   ExternalLink,
   FileText,
   HeartHandshake,
@@ -55,6 +56,17 @@ const CATEGORY_SUBTITLE_MAP: Record<InstitutionCategory['id'], string> = {
   allied: '醫檢 · 放射 · 驗光 · 物理／職能治療所',
   nursing: '一般護理之家 · 產後護理之家 · 居家護理所',
 };
+
+// 首頁主標題下方醒目顯示之「申辦流程」七步驟
+const APPLICATION_PROCESS_STEPS = [
+  '申請文件整理及確認',
+  '至衛生局送件',
+  '衛生局指本文件檢核',
+  '約定現勘日期',
+  '現勘',
+  '機管審核',
+  '發給開業執照及繳納規費',
+] as const;
 
 export function LandingHome({
   categories,
@@ -112,6 +124,40 @@ export function LandingHome({
             請直接選擇您的機構類別，立即進入「開業、變更、歇業」準備進度檢核與自評作業，並可隨時暫存進度或匯出可列印申請書
             PDF。
           </p>
+        </div>
+
+        {/* 醒目配色之「申辦流程」七步驟導覽 */}
+        <div
+          aria-labelledby="landing-process-heading"
+          className="mt-7 rounded-xl border-2 border-amber-400 bg-amber-50/90 p-4 text-left sm:p-5"
+        >
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-600 px-3 py-1 text-base font-bold text-white">
+                <ClipboardList className="h-4 w-4" aria-hidden="true" />
+                <span id="landing-process-heading">申辦流程</span>
+              </span>
+              <span className="text-base font-semibold text-amber-950">
+                機構設立開業標準作業七步驟
+              </span>
+            </div>
+          </div>
+
+          <ol className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-7">
+            {APPLICATION_PROCESS_STEPS.map((stepLabel, idx) => (
+              <li
+                key={stepLabel}
+                className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-white px-3 py-3 lg:flex-col lg:items-start lg:gap-2"
+              >
+                <span className="font-tabular inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-amber-600 text-sm font-bold text-white">
+                  {idx + 1}
+                </span>
+                <span className="text-base font-semibold leading-snug text-slate-900">
+                  {stepLabel}
+                </span>
+              </li>
+            ))}
+          </ol>
         </div>
 
         {/* Four Primary Category Link Buttons */}
