@@ -206,3 +206,68 @@ export async function askRagQuestion(params: {
     };
   }
 }
+
+export type ApplicabilityStatus = '適用' | '不適用' | '不確定';
+
+export interface SituationConditionPayload {
+  conditionId: string;
+  itemTitle: string;
+  applicationType: string;
+  subType?: string;
+  label: string;
+  legalBasis?: string;
+}
+
+export interface SituationAssessmentItem {
+  conditionId: string;
+  status: ApplicabilityStatus;
+  reason: string;
+}
+
+export interface SituationAssessResponse {
+  ok: boolean;
+  model?: string;
+  summary?: string;
+  assessments?: SituationAssessmentItem[];
+  code?: string;
+  message?: string;
+}
+
+/**
+ * 呼叫後端 /api/ai/assess 進行情況判斷（描述僅於當次請求使用，不保存）
+ */
+export async function assessSituationConditions(params: {
+  apiKey: string;
+  model: string;
+  categoryName: string;
+  situationDescription: string;
+  conditions: SituationConditionPayload[];
+}): Promise<SituationAssessResponse> {
+  try {
+    const res = await fetch('/api/ai/assess', {
+      method: 'POST',
+      headers: buildBackendHeaders(params.apiKey),
+      body: JSON.stringify({
+        model: params.model.trim() || DEFAULT_AI_MODEL,
+        categoryName: params.categoryName,
+        situationDescription: params.situationDescription,
+        conditions: params.conditions,
+      }),
+    });
+    const data = (await res.json()) as Partial<SituationAssessResponse>;
+    return {
+      ok: Boolean(res.ok && data.ok),
+      model: data.model,
+      summary: data.summary,
+      assessments: data.assessments ?? [],
+      code: data.code,
+      message: data.message,
+    };
+  } catch {
+    return {
+      ok: false,
+      code: 'NETWORK_ERROR',
+      message: '無法連接後端情況判斷服務，請稍後再試或改用手動逐項檢核。',
+    };
+  }
+}

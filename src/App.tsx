@@ -9,6 +9,10 @@ import { Footer } from './components/Footer';
 import { HomeOverview } from './components/HomeOverview';
 import { LandingHome } from './components/LandingHome';
 import { RagQaWorkspace } from './components/RagQaWorkspace';
+import {
+  ApplicabilityMap,
+  ConfirmedApplicabilityEntry,
+} from './components/SituationAssessmentPanel';
 import { ActiveView, TopNav } from './components/TopNav';
 import {
   ApplicationType,
@@ -101,6 +105,8 @@ export default function App() {
   const [ragDocs, setRagDocs] = useState<PublicGuidelineDoc[]>(() =>
     loadGuidelineDocs(),
   );
+  // 第二版「情況判斷」經人工確認後才套用的條件適用性標記（僅存於工作階段記憶體）
+  const [applicabilityMap, setApplicabilityMap] = useState<ApplicabilityMap>({});
 
   useEffect(() => {
     void fetchAiServerStatus().then((status) => {
@@ -139,6 +145,19 @@ export default function App() {
   const handleClearAiKey = () => {
     clearUserApiKey();
     setAiSettings((prev) => ({ ...prev, apiKey: '' }));
+  };
+
+  const handleApplyConfirmedAssessments = (
+    entries: Record<string, ConfirmedApplicabilityEntry>,
+  ) => {
+    setApplicabilityMap((prev) => ({
+      ...prev,
+      ...entries,
+    }));
+  };
+
+  const handleClearConfirmedAssessments = () => {
+    setApplicabilityMap({});
   };
 
   const handleNavigate = (view: ActiveView) => {
@@ -427,6 +446,7 @@ export default function App() {
     setDraftFeedback(null);
     setReturnContext(null);
     setReturnedFromFormNotice(null);
+    setApplicabilityMap({});
   };
 
   const hasAnyProgress =
@@ -496,6 +516,13 @@ export default function App() {
             onExportDraft={handleExportDraft}
             onImportDraftFile={handleImportDraftFile}
             onDismissDraftFeedback={() => setDraftFeedback(null)}
+            apiKey={aiSettings.apiKey}
+            model={aiSettings.model}
+            serverStatus={aiServerStatus}
+            applicabilityMap={applicabilityMap}
+            onApplyConfirmedAssessments={handleApplyConfirmedAssessments}
+            onClearConfirmedAssessments={handleClearConfirmedAssessments}
+            onOpenAiSettings={() => setIsAiSettingsOpen(true)}
           />
         )}
 

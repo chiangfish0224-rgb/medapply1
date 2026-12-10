@@ -21,7 +21,17 @@ import {
   getCategoryProgress,
   getItemProgress,
 } from '../utils/progress';
+import {
+  AiServerStatus,
+  ApplicabilityStatus,
+  SituationConditionPayload,
+} from '../utils/aiSettings';
 import { ProgressDraftBar } from './ProgressDraftBar';
+import {
+  ApplicabilityMap,
+  ConfirmedApplicabilityEntry,
+  SituationAssessmentPanel,
+} from './SituationAssessmentPanel';
 
 type StatusFilter = 'all' | 'pending' | 'completed';
 type AppTypeFilter = 'all' | ApplicationType;
@@ -58,6 +68,26 @@ interface ChecklistWorkspaceProps {
   onExportDraft: () => void;
   onImportDraftFile: (file: File) => void;
   onDismissDraftFeedback: () => void;
+  // 第二版「情況判斷（LLM）」所需 AI 設定與人工確認後之適用性標記狀態
+  apiKey: string;
+  model: string;
+  serverStatus: AiServerStatus;
+  applicabilityMap: ApplicabilityMap;
+  onApplyConfirmedAssessments: (
+    entries: Record<string, ConfirmedApplicabilityEntry>,
+  ) => void;
+  onClearConfirmedAssessments: () => void;
+  onOpenAiSettings: () => void;
+}
+
+function getConfirmedBadgeStyle(status: ApplicabilityStatus): string {
+  if (status === '適用') {
+    return 'border-emerald-300 bg-emerald-50 text-emerald-900';
+  }
+  if (status === '不適用') {
+    return 'border-slate-300 bg-slate-100 text-slate-700';
+  }
+  return 'border-amber-300 bg-amber-50 text-amber-900';
 }
 
 export function ChecklistWorkspace({
@@ -82,9 +112,17 @@ export function ChecklistWorkspace({
   onExportDraft,
   onImportDraftFile,
   onDismissDraftFeedback,
+  apiKey,
+  model,
+  serverStatus,
+  applicabilityMap,
+  onApplyConfirmedAssessments,
+  onClearConfirmedAssessments,
+  onOpenAiSettings,
 }: ChecklistWorkspaceProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [subTypeFilter, setSubTypeFilter] = useState<string>('all');
+  const [onlyConfirmedApplicable, setOnlyConfirmedApplicable] = useState(false);
 
   const activeCategory =
     categories.find((cat) => cat.id === selectedCategoryId) ?? categories[0];
@@ -104,6 +142,45 @@ export function ChecklistWorkspace({
     '職能治療所',
   ];
 
+  // 依據目前選擇的機構類別與階段篩選組裝既有條件清單，供「情況判斷」送交後端比對（不增刪既有條件）
+  const assessmentScopeItems = activeCategory
+    ? activeCategory.items.filter((item) => {
+        if (
+          selectedAppType !== 'all' &&
+          item.applicationType !== selectedAppType
+        ) {
+          return false;
+        }
+        if (
+          showAlliedSubFilter &&
+          subTypeFilter !== 'all' &&
+          item.subType !== subTypeFilter
+        ) {
+          return false;
+        }
+        return true;
+      })
+    : [];
+
+  const assessmentConditions: SituationConditionPayload[] =
+    assessmentScopeItems.flatMap((item) =>
+      item.conditions.map((cond) => ({
+        conditionId: cond.id,
+        itemTitle: item.title,
+        applicationType: item.applicationType,
+        label: cond.label,
+        legalBasis: cond.legalBasis,
+      })),
+    );
+
+  const categoryConditionIds = new Set(
+    activeCategory?.items.flatMap((item) => item.conditions.map((c) => c.id)) ??
+      [],
+  );
+  const confirmedInCategoryCount = Array.from(categoryConditionIds).filter(
+    (id) => Boolean(applicabilityMap[id]),
+  ).length;
+
   const visibleItems = activeCategory
     ? activeCategory.items.filter((item) => {
         if (
@@ -116,6 +193,14 @@ export function ChecklistWorkspace({
           showAlliedSubFilter &&
           subTypeFilter !== 'all' &&
           item.subType !== subTypeFilter
+        ) {
+          return false;
+        }
+        if (
+          onlyConfirmedApplicable &&
+          !item.conditions.some(
+            (cond) => applicabilityMap[cond.id]?.status === '適用',
+          )
         ) {
           return false;
         }
@@ -254,6 +339,7 @@ export function ChecklistWorkspace({
                   onSelectCategory(category.id);
                   setStatusFilter('all');
                   setSubTypeFilter('all');
+                  setOnlyConfirmedApplicable(false);
                 }}
                 className={`inline-flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg border px-4 py-2 text-base font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
                   isSelected
@@ -326,6 +412,27 @@ export function ChecklistWorkspace({
         )}
       </section>
 
+      {/* 第二版「情況判斷（LLM）」輔助面板：輸入去識別情境、逐條人工確認後才套用標記 */}
+      {activeCategory && (
+        <SituationAssessmentPanel
+          categoryName={`${activeCategory.name}${
+            selectedAppType !== 'all' ? `・${selectedAppType}申請` : ''
+          }${
+            showAlliedSubFilter && subTypeFilter !== 'all'
+              ? `・${subTypeFilter}`
+              : ''
+          }`}
+          conditions={assessmentConditions}
+          apiKey={apiKey}
+          model={model}
+          serverStatus={serverStatus}
+          confirmedCount={confirmedInCategoryCount}
+          onApplyConfirmed={onApplyConfirmedAssessments}
+          onClearConfirmed={onClearConfirmedAssessments}
+          onOpenAiSettings={onOpenAiSettings}
+        />
+      )}
+
       {/* Filter & Status Bar */}
       {activeCategory && (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -339,33 +446,50 @@ export function ChecklistWorkspace({
             </p>
           </div>
 
-          <div
-            aria-label="項目狀態篩選"
-            className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-100 p-1"
-          >
-            {(
-              [
-                { key: 'all', label: '全部項目' },
-                { key: 'pending', label: '尚未完成' },
-                { key: 'completed', label: '已完成' },
-              ] as const
-            ).map((tab) => {
-              const active = statusFilter === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.key)}
-                  className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-md px-3.5 py-2 text-base font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
-                    active
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
+          <div className="flex flex-wrap items-center gap-2">
+            {confirmedInCategoryCount > 0 && (
+              <button
+                type="button"
+                aria-pressed={onlyConfirmedApplicable}
+                onClick={() => setOnlyConfirmedApplicable((prev) => !prev)}
+                className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                  onlyConfirmedApplicable
+                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                {onlyConfirmedApplicable ? '顯示全部項目' : '僅看已確認「適用」項目'}
+              </button>
+            )}
+
+            <div
+              aria-label="項目狀態篩選"
+              className="inline-flex shrink-0 items-center rounded-lg border border-slate-200 bg-slate-100 p-1"
+            >
+              {(
+                [
+                  { key: 'all', label: '全部項目' },
+                  { key: 'pending', label: '尚未完成' },
+                  { key: 'completed', label: '已完成' },
+                ] as const
+              ).map((tab) => {
+                const active = statusFilter === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.key)}
+                    className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-md px-3.5 py-2 text-base font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                      active
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -380,18 +504,21 @@ export function ChecklistWorkspace({
             <p className="mt-2 text-base text-slate-600">
               {statusFilter !== 'all' ||
               subTypeFilter !== 'all' ||
-              selectedAppType !== 'all'
+              selectedAppType !== 'all' ||
+              onlyConfirmedApplicable
                 ? '目前篩選條件下沒有相符的申辦項目，您可以重設篩選檢視全部項目。'
                 : '此機構類別目前未設定公開示範項目。'}
             </p>
             {(statusFilter !== 'all' ||
               subTypeFilter !== 'all' ||
-              selectedAppType !== 'all') && (
+              selectedAppType !== 'all' ||
+              onlyConfirmedApplicable) && (
               <button
                 type="button"
                 onClick={() => {
                   setStatusFilter('all');
                   setSubTypeFilter('all');
+                  setOnlyConfirmedApplicable(false);
                   onSelectAppType('all');
                 }}
                 className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-5 py-2 text-base font-medium text-slate-800 transition-colors hover:bg-slate-50"
@@ -512,6 +639,7 @@ export function ChecklistWorkspace({
                     <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
                       {item.conditions.map((condition, index) => {
                         const isChecked = Boolean(checkedMap[condition.id]);
+                        const confirmed = applicabilityMap[condition.id];
 
                         return (
                           <li
@@ -554,6 +682,15 @@ export function ChecklistWorkspace({
                                     >
                                       {index + 1}. {condition.label}
                                     </span>
+                                    {confirmed && (
+                                      <span
+                                        className={`shrink-0 whitespace-nowrap rounded border px-2 py-0.5 text-xs font-semibold ${getConfirmedBadgeStyle(
+                                          confirmed.status,
+                                        )}`}
+                                      >
+                                        已確認：{confirmed.status}
+                                      </span>
+                                    )}
                                     {isChecked && (
                                       <span className="shrink-0 whitespace-nowrap text-sm font-semibold text-emerald-700">
                                         已達成
@@ -561,7 +698,9 @@ export function ChecklistWorkspace({
                                     )}
                                   </span>
 
-                                  {(condition.legalBasis || condition.note) && (
+                                  {(condition.legalBasis ||
+                                    condition.note ||
+                                    confirmed) && (
                                     <span className="block space-y-1 text-base leading-relaxed text-slate-600">
                                       {condition.legalBasis && (
                                         <span className="block text-slate-700">
@@ -574,6 +713,14 @@ export function ChecklistWorkspace({
                                       {condition.note && (
                                         <span className="block text-slate-500">
                                           實務提示：{condition.note}
+                                        </span>
+                                      )}
+                                      {confirmed && (
+                                        <span className="mt-1.5 block rounded-md border border-teal-200 bg-teal-50/70 px-3 py-1.5 text-sm text-teal-950">
+                                          <strong className="font-semibold">
+                                            情況判斷確認理由（{confirmed.status}）：
+                                          </strong>
+                                          {confirmed.reason}
                                         </span>
                                       )}
                                     </span>
