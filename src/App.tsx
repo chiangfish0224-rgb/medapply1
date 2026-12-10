@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AiSettingsModal } from './components/AiSettingsModal';
 import { ApplicationFormGuide } from './components/ApplicationFormGuide';
 import {
   ChecklistWorkspace,
@@ -6,12 +7,23 @@ import {
 } from './components/ChecklistWorkspace';
 import { Footer } from './components/Footer';
 import { HomeOverview } from './components/HomeOverview';
+import { LandingHome } from './components/LandingHome';
+import { RagQaWorkspace } from './components/RagQaWorkspace';
 import { ActiveView, TopNav } from './components/TopNav';
 import {
   ApplicationType,
   InstitutionCategory,
   NANTOU_HEALTH_CATEGORIES,
 } from './data/nantouChecklistData';
+import {
+  AiServerStatus,
+  DEFAULT_AI_MODEL,
+  clearUserApiKey,
+  fetchAiServerStatus,
+  loadAiSettings,
+  saveAiModel,
+  saveUserApiKey,
+} from './utils/aiSettings';
 import {
   ApplicationFormData,
   DEFAULT_ASSOCIATION_BY_SUBTYPE,
@@ -22,22 +34,42 @@ import {
 } from './utils/pdfExport';
 import {
   CheckedStateMap,
+  DraftMeta,
+  clearDraftMeta,
+  exportDraftSnapshotFile,
+  formatSavedTimestamp,
   loadCheckedState,
+  loadDraftMeta,
+  parseDraftSnapshotJson,
   saveCheckedState,
+  saveDraftMeta,
 } from './utils/progress';
+import {
+  PublicGuidelineDoc,
+  loadGuidelineDocs,
+  saveGuidelineDocs,
+} from './utils/rag';
 
 export default function App() {
-  const [activeView, setActiveView] = useState<ActiveView>('home');
+  const [activeView, setActiveView] = useState<ActiveView>('landing');
+  const [draftMeta, setDraftMeta] = useState<DraftMeta | null>(() =>
+    loadDraftMeta(),
+  );
   const [selectedCategoryId, setSelectedCategoryId] = useState<
     InstitutionCategory['id']
-  >(NANTOU_HEALTH_CATEGORIES[0].id);
+  >(() => loadDraftMeta()?.lastCategoryId ?? NANTOU_HEALTH_CATEGORIES[0].id);
   const [selectedAppType, setSelectedAppType] = useState<
     'all' | ApplicationType
-  >('all');
+  >(() => loadDraftMeta()?.lastAppType ?? 'all');
   const [expandedItemIds, setExpandedItemIds] = useState<
     Record<string, boolean>
   >(() => {
-    const firstItem = NANTOU_HEALTH_CATEGORIES[0]?.items[0];
+    const initialCatId =
+      loadDraftMeta()?.lastCategoryId ?? NANTOU_HEALTH_CATEGORIES[0].id;
+    const category =
+      NANTOU_HEALTH_CATEGORIES.find((cat) => cat.id === initialCatId) ??
+      NANTOU_HEALTH_CATEGORIES[0];
+    const firstItem = category?.items[0];
     return firstItem ? { [firstItem.id]: true } : {};
   });
   const [checkedMap, setCheckedMap] = useState<CheckedStateMap>(() =>
@@ -54,6 +86,27 @@ export default function App() {
   const [returnedFromFormNotice, setReturnedFromFormNotice] = useState<
     string | null
   >(null);
+  const [draftFeedback, setDraftFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  // AI 設定與 RAG 公開須知狀態（金鑰僅保存於瀏覽器 localStorage）
+  const [aiSettings, setAiSettings] = useState(() => loadAiSettings());
+  const [aiServerStatus, setAiServerStatus] = useState<AiServerStatus>({
+    hasServerKey: false,
+    defaultModel: DEFAULT_AI_MODEL,
+  });
+  const [isAiSettingsOpen, setIsAiSettingsOpen] = useState(false);
+  const [ragDocs, setRagDocs] = useState<PublicGuidelineDoc[]>(() =>
+    loadGuidelineDocs(),
+  );
+
+  useEffect(() => {
+    void fetchAiServerStatus().then((status) => {
+      setAiServerStatus(status);
+    });
+  }, []);
 
   useEffect(() => {
     saveCheckedState(checkedMap);
@@ -62,6 +115,10 @@ export default function App() {
   useEffect(() => {
     saveFormData(formData);
   }, [formData]);
+
+  useEffect(() => {
+    saveGuidelineDocs(ragDocs);
+  }, [ragDocs]);
 
   useEffect(() => {
     if (activeView === 'checklist' && pendingScrollItemId) {
@@ -73,6 +130,17 @@ export default function App() {
     }
   }, [activeView, pendingScrollItemId]);
 
+  const handleSaveAiSettings = (nextKey: string, nextModel: string) => {
+    saveUserApiKey(nextKey);
+    saveAiModel(nextModel);
+    setAiSettings({ apiKey: nextKey, model: nextModel });
+  };
+
+  const handleClearAiKey = () => {
+    clearUserApiKey();
+    setAiSettings((prev) => ({ ...prev, apiKey: '' }));
+  };
+
   const handleNavigate = (view: ActiveView) => {
     setActiveView(view);
     if (view !== 'form') {
@@ -81,7 +149,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleSelectCategoryFromHome = (
+  const handleSelectCategoryToChecklist = (
     categoryId: InstitutionCategory['id'],
   ) => {
     setSelectedCategoryId(categoryId);
@@ -97,7 +165,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleSelectItemFromHome = (
+  const handleSelectItemFromOverview = (
     categoryId: InstitutionCategory['id'],
     itemId: string,
     applicationType: ApplicationType,
@@ -247,9 +315,116 @@ export default function App() {
     });
   };
 
+  const handleSaveDraft = () => {
+    const savedAt = new Date().toISOString();
+    const meta: DraftMeta = {
+      savedAt,
+      lastCategoryId: selectedCategoryId,
+      lastAppType: selectedAppType,
+    };
+    saveCheckedState(checkedMap);
+    saveFormData(formData);
+    saveDraftMeta(meta);
+    setDraftMeta(meta);
+    setDraftFeedback({
+      type: 'success',
+      message: `已於 ${formatSavedTimestamp(savedAt)} 完成進度暫存（含檢核勾選與申請表草稿）。`,
+    });
+  };
+
+  const handleExportDraft = () => {
+    const savedAt = new Date().toISOString();
+    const meta: DraftMeta = {
+      savedAt,
+      lastCategoryId: selectedCategoryId,
+      lastAppType: selectedAppType,
+    };
+    saveCheckedState(checkedMap);
+    saveFormData(formData);
+    saveDraftMeta(meta);
+    setDraftMeta(meta);
+
+    // 匯出檔僅包含進度與表單草稿，絕不寫入使用者 API 金鑰
+    exportDraftSnapshotFile({
+      version: 1,
+      savedAt,
+      lastCategoryId: selectedCategoryId,
+      lastAppType: selectedAppType,
+      checkedMap,
+      formData: formData as unknown as Record<string, unknown>,
+    });
+
+    setDraftFeedback({
+      type: 'success',
+      message: `已於 ${formatSavedTimestamp(savedAt)} 匯出暫存進度檔案，可保存供後續接續載入。`,
+    });
+  };
+
+  const handleImportDraftFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = parseDraftSnapshotJson(text);
+      if (!parsed) {
+        setDraftFeedback({
+          type: 'error',
+          message: '暫存檔案格式不符，請選擇由本系統匯出的 .json 暫存檔。',
+        });
+        return;
+      }
+
+      setCheckedMap(parsed.checkedMap);
+      saveCheckedState(parsed.checkedMap);
+
+      if (parsed.formData) {
+        const mergedForm: ApplicationFormData = {
+          ...DEFAULT_FORM_DATA,
+          ...(parsed.formData as Partial<ApplicationFormData>),
+          attachments: {
+            ...DEFAULT_FORM_DATA.attachments,
+            ...((parsed.formData.attachments as Record<string, boolean>) ??
+              {}),
+          },
+        };
+        setFormData(mergedForm);
+        saveFormData(mergedForm);
+      }
+
+      const nextCat = parsed.lastCategoryId ?? selectedCategoryId;
+      const nextAppType = parsed.lastAppType ?? selectedAppType;
+      if (parsed.lastCategoryId) {
+        setSelectedCategoryId(parsed.lastCategoryId);
+      }
+      if (parsed.lastAppType) {
+        setSelectedAppType(parsed.lastAppType);
+      }
+
+      const meta: DraftMeta = {
+        savedAt: parsed.savedAt,
+        lastCategoryId: nextCat,
+        lastAppType: nextAppType,
+      };
+      saveDraftMeta(meta);
+      setDraftMeta(meta);
+
+      const checkedCount = Object.keys(parsed.checkedMap).length;
+      setDraftFeedback({
+        type: 'success',
+        message: `已成功載入暫存檔（原暫存時間：${formatSavedTimestamp(parsed.savedAt)}，共恢復 ${checkedCount} 項檢核進度）。`,
+      });
+    } catch {
+      setDraftFeedback({
+        type: 'error',
+        message: '讀取暫存檔案時發生錯誤，請確認檔案是否完整。',
+      });
+    }
+  };
+
   const handleResetAll = () => {
     setCheckedMap({});
     setFormData(DEFAULT_FORM_DATA);
+    clearDraftMeta();
+    setDraftMeta(null);
+    setDraftFeedback(null);
     setReturnContext(null);
     setReturnedFromFormNotice(null);
   };
@@ -260,15 +435,39 @@ export default function App() {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
-      <TopNav activeView={activeView} onNavigate={handleNavigate} />
+      <TopNav
+        activeView={activeView}
+        hasUserApiKey={Boolean(aiSettings.apiKey.trim())}
+        onNavigate={handleNavigate}
+        onOpenAiSettings={() => setIsAiSettingsOpen(true)}
+      />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6 lg:px-8 lg:py-10">
-        {activeView === 'home' && (
+        {activeView === 'landing' && (
+          <LandingHome
+            categories={NANTOU_HEALTH_CATEGORIES}
+            checkedMap={checkedMap}
+            lastSavedAt={draftMeta?.savedAt ?? null}
+            draftFeedback={draftFeedback}
+            hasAnyProgress={hasAnyProgress}
+            lastCategoryId={draftMeta?.lastCategoryId}
+            onSelectCategory={handleSelectCategoryToChecklist}
+            onGoToOverview={() => handleNavigate('overview')}
+            onGoToQa={() => handleNavigate('qa')}
+            onGoToForm={() => handleNavigate('form')}
+            onSaveDraft={handleSaveDraft}
+            onExportDraft={handleExportDraft}
+            onImportDraftFile={handleImportDraftFile}
+            onDismissDraftFeedback={() => setDraftFeedback(null)}
+          />
+        )}
+
+        {activeView === 'overview' && (
           <HomeOverview
             categories={NANTOU_HEALTH_CATEGORIES}
             checkedMap={checkedMap}
-            onSelectCategory={handleSelectCategoryFromHome}
-            onSelectItem={handleSelectItemFromHome}
+            onSelectCategory={handleSelectCategoryToChecklist}
+            onSelectItem={handleSelectItemFromOverview}
             onGoToChecklist={() => handleNavigate('checklist')}
             onGoToForm={() => handleNavigate('form')}
           />
@@ -282,6 +481,9 @@ export default function App() {
             expandedItemIds={expandedItemIds}
             checkedMap={checkedMap}
             returnedFromFormNotice={returnedFromFormNotice}
+            lastSavedAt={draftMeta?.savedAt ?? null}
+            draftFeedback={draftFeedback}
+            hasAnyProgress={hasAnyProgress}
             onDismissNotice={() => setReturnedFromFormNotice(null)}
             onSelectCategory={handleSelectCategoryInChecklist}
             onSelectAppType={setSelectedAppType}
@@ -290,6 +492,21 @@ export default function App() {
             onClearItem={handleClearItem}
             onOpenFormForCategory={handleOpenFormForCategory}
             onLaunchGuidedForm={handleLaunchGuidedForm}
+            onSaveDraft={handleSaveDraft}
+            onExportDraft={handleExportDraft}
+            onImportDraftFile={handleImportDraftFile}
+            onDismissDraftFeedback={() => setDraftFeedback(null)}
+          />
+        )}
+
+        {activeView === 'qa' && (
+          <RagQaWorkspace
+            docs={ragDocs}
+            apiKey={aiSettings.apiKey}
+            model={aiSettings.model}
+            serverStatus={aiServerStatus}
+            onChangeDocs={setRagDocs}
+            onOpenAiSettings={() => setIsAiSettingsOpen(true)}
           />
         )}
 
@@ -307,6 +524,18 @@ export default function App() {
       </main>
 
       <Footer hasAnyProgress={hasAnyProgress} onResetAll={handleResetAll} />
+
+      {isAiSettingsOpen && (
+        <AiSettingsModal
+          isOpen={isAiSettingsOpen}
+          apiKey={aiSettings.apiKey}
+          model={aiSettings.model}
+          serverStatus={aiServerStatus}
+          onClose={() => setIsAiSettingsOpen(false)}
+          onSaveSettings={handleSaveAiSettings}
+          onClearApiKey={handleClearAiKey}
+        />
+      )}
     </div>
   );
 }

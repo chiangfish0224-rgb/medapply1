@@ -656,11 +656,11 @@ export const NANTOU_HEALTH_CATEGORIES: InstitutionCategory[] = [
   },
   {
     id: 'nursing',
-    name: '護理機構',
-    shortName: '護理機構',
+    name: '護理之家（護理機構）',
+    shortName: '護理之家',
     subTypes: ['一般護理之家', '產後護理之家', '居家護理所'],
     description:
-      '涵蓋護理之家、產後護理之家及居家護理所之設立開業、變更與歇業，納入衛生局「護理機構開業查核表／感控急救無障礙自評表」實地審查細項。',
+      '涵蓋一般護理之家、產後護理之家及居家護理所之設立開業、變更與歇業，納入衛生局「護理機構開業查核表／感控急救無障礙自評表」實地審查細項。',
     authority: '南投縣政府衛生局醫政科',
     portalUrl: 'https://www.ntshb.gov.tw/',
     items: [

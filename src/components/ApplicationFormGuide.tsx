@@ -300,7 +300,7 @@ export function ApplicationFormGuide({
                     <option value="hospital">醫院</option>
                     <option value="clinic">診所</option>
                     <option value="allied">醫事機構</option>
-                    <option value="nursing">護理機構</option>
+                    <option value="nursing">護理之家（護理機構）</option>
                   </select>
                 </label>
 

@@ -21,6 +21,7 @@ import {
   getCategoryProgress,
   getItemProgress,
 } from '../utils/progress';
+import { ProgressDraftBar } from './ProgressDraftBar';
 
 type StatusFilter = 'all' | 'pending' | 'completed';
 type AppTypeFilter = 'all' | ApplicationType;
@@ -42,6 +43,9 @@ interface ChecklistWorkspaceProps {
   expandedItemIds: Record<string, boolean>;
   checkedMap: CheckedStateMap;
   returnedFromFormNotice: string | null;
+  lastSavedAt: string | null;
+  draftFeedback: { type: 'success' | 'error'; message: string } | null;
+  hasAnyProgress: boolean;
   onDismissNotice: () => void;
   onSelectCategory: (categoryId: InstitutionCategory['id']) => void;
   onSelectAppType: (appType: AppTypeFilter) => void;
@@ -50,6 +54,10 @@ interface ChecklistWorkspaceProps {
   onClearItem: (conditionIds: string[]) => void;
   onOpenFormForCategory: (categoryId: InstitutionCategory['id']) => void;
   onLaunchGuidedForm: (payload: GuidedFormLaunchPayload) => void;
+  onSaveDraft: () => void;
+  onExportDraft: () => void;
+  onImportDraftFile: (file: File) => void;
+  onDismissDraftFeedback: () => void;
 }
 
 export function ChecklistWorkspace({
@@ -59,6 +67,9 @@ export function ChecklistWorkspace({
   expandedItemIds,
   checkedMap,
   returnedFromFormNotice,
+  lastSavedAt,
+  draftFeedback,
+  hasAnyProgress,
   onDismissNotice,
   onSelectCategory,
   onSelectAppType,
@@ -67,6 +78,10 @@ export function ChecklistWorkspace({
   onClearItem,
   onOpenFormForCategory,
   onLaunchGuidedForm,
+  onSaveDraft,
+  onExportDraft,
+  onImportDraftFile,
+  onDismissDraftFeedback,
 }: ChecklistWorkspaceProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [subTypeFilter, setSubTypeFilter] = useState<string>('all');
@@ -160,6 +175,18 @@ export function ChecklistWorkspace({
           </button>
         </div>
       )}
+
+      {/* Progress Temporary Save Bar */}
+      <ProgressDraftBar
+        compact
+        lastSavedAt={lastSavedAt}
+        draftFeedback={draftFeedback}
+        hasAnyProgress={hasAnyProgress}
+        onSaveDraft={onSaveDraft}
+        onExportDraft={onExportDraft}
+        onImportDraftFile={onImportDraftFile}
+        onDismissFeedback={onDismissDraftFeedback}
+      />
 
       {/* Category & Application Type Selector Header */}
       <section

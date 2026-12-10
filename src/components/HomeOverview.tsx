@@ -70,7 +70,7 @@ export function HomeOverview({
               醫療與醫事機構申辦進度總覽
             </h1>
             <p className="text-base leading-relaxed text-slate-600">
-              涵蓋醫院、診所、醫事機構及護理機構之「開業、變更、歇業」申請檢核，提供法規條文對照，以及導引填寫申請表匯出
+              涵蓋醫院、診所、醫事機構及護理之家（護理機構）之「開業、變更、歇業」申請檢核，提供法規條文對照，以及導引填寫申請表匯出
               A4 可列印 PDF。
             </p>
           </div>

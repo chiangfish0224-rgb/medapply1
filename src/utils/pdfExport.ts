@@ -76,7 +76,7 @@ export const CATEGORY_LABELS: Record<CategoryCode, string> = {
   hospital: '醫院',
   clinic: '診所',
   allied: '醫事機構',
-  nursing: '護理機構',
+  nursing: '護理之家（護理機構）',
 };
 
 export const DEFAULT_ASSOCIATION_BY_SUBTYPE: Record<string, string> = {
