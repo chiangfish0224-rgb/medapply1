@@ -6,7 +6,8 @@ export type CategoryCode = 'hospital' | 'clinic' | 'allied' | 'nursing';
 export interface ApplicationFormData {
   category: CategoryCode;
   subType: string;
-  applicationPurpose: '新設立開業登記' | '登記事項變更' | '歇業申請' | '復業申請';
+  applicationPurpose: '新設立開業登記' | '登記事項變更' | '停業申請' | '復業申請' | '歇業申請';
+  hospitalBedTier?: 'under100' | 'over100';
   institutionName: string;
   township: string;
   streetAddress: string;
@@ -47,6 +48,7 @@ export const DEFAULT_FORM_DATA: ApplicationFormData = {
   category: 'clinic',
   subType: '西醫診所',
   applicationPurpose: '新設立開業登記',
+  hospitalBedTier: 'under100',
   institutionName: '',
   township: '南投市',
   streetAddress: '',
@@ -91,20 +93,32 @@ export const DEFAULT_ASSOCIATION_BY_SUBTYPE: Record<string, string> = {
   驗光所: '南投縣驗光師公會',
   物理治療所: '南投縣物理治療師公會',
   職能治療所: '南投縣職能治療師公會',
+  語言治療所: '所在地語言治療師公會',
+  聽力所: '所在地聽力師公會',
+  牙體技術所: '南投縣牙體技術師公會',
+  鑲牙所: '所在地鑲牙生公會',
+  居家呼吸照護所: '所在地呼吸治療師公會',
   一般護理之家: '南投縣護理師護士公會',
   產後護理之家: '南投縣護理師護士公會',
   居家護理所: '南投縣護理師護士公會',
 };
 
+// 依南投縣政府衛生局為民服務手冊 v4：停／復／歇業免規費；醫院一般病床 100 床以下 1,500 元、100 床以上 2,000 元；其餘機構 1,000 元；執業執照每人 300 元
 export function calculateLicenseFees(
   practitionerCount: number,
   purpose?: ApplicationFormData['applicationPurpose'],
+  category?: CategoryCode,
+  hospitalBedTier?: ApplicationFormData['hospitalBedTier'],
 ): {
   institutionFee: number;
   practitionerFeeTotal: number;
   totalFee: number;
 } {
-  if (purpose === '歇業申請') {
+  if (
+    purpose === '歇業申請' ||
+    purpose === '停業申請' ||
+    purpose === '復業申請'
+  ) {
     return {
       institutionFee: 0,
       practitionerFeeTotal: 0,
@@ -112,7 +126,12 @@ export function calculateLicenseFees(
     };
   }
   const safeCount = Math.max(0, Math.floor(practitionerCount || 0));
-  const institutionFee = 1000;
+  const institutionFee =
+    category === 'hospital'
+      ? hospitalBedTier === 'over100'
+        ? 2000
+        : 1500
+      : 1000;
   const practitionerFeeTotal = safeCount * 300;
   return {
     institutionFee,
@@ -522,9 +541,15 @@ export function generateNantouApplicationPdf(form: ApplicationFormData): void {
   );
   y += rowH;
 
+  const isFeeExemptPurpose =
+    form.applicationPurpose === '歇業申請' ||
+    form.applicationPurpose === '停業申請' ||
+    form.applicationPurpose === '復業申請';
   const fees = calculateLicenseFees(
     form.practitionerCount,
     form.applicationPurpose,
+    form.category,
+    form.hospitalBedTier,
   );
   drawLabelValueRow(
     ctx,
@@ -534,8 +559,8 @@ export function generateNantouApplicationPdf(form: ApplicationFormData): void {
     contentW - colLabelW,
     rowH,
     '執業人數與規費',
-    form.applicationPurpose === '歇業申請'
-      ? `歇業申報免收規費（須繳回原開業執照及所屬 ${form.practitionerCount} 名人員執業執照正本）`
+    isFeeExemptPurpose
+      ? `${form.applicationPurpose}免收規費（${form.applicationPurpose === '歇業申請' ? `須繳回原開業執照及所屬 ${form.practitionerCount} 名人員執業執照正本` : `停／復業應附公會異動證明，涉及人員共 ${form.practitionerCount} 名`}）`
       : `執業醫事人員共 ${form.practitionerCount} 名（開業執照 NT$${fees.institutionFee.toLocaleString()} ＋ 執業執照 NT$${fees.practitionerFeeTotal.toLocaleString()} ＝ 合計 NT$${fees.totalFee.toLocaleString()}）`,
     fontFamily,
   );

@@ -17,6 +17,7 @@ import {
   ApplicationType,
   ChecklistCondition,
   InstitutionCategory,
+  resolveLegalLinks,
 } from '../data/nantouChecklistData';
 import {
   CheckedStateMap,
@@ -28,7 +29,6 @@ import {
   ApplicabilityStatus,
   SituationConditionPayload,
 } from '../utils/aiSettings';
-import { ProgressDraftBar } from './ProgressDraftBar';
 import {
   ApplicabilityMap,
   ConfirmedApplicabilityEntry,
@@ -52,15 +52,14 @@ interface ChecklistWorkspaceProps {
   categories: InstitutionCategory[];
   selectedCategoryId: InstitutionCategory['id'];
   selectedAppType: AppTypeFilter;
+  selectedAlliedSubType: string;
   expandedItemIds: Record<string, boolean>;
   checkedMap: CheckedStateMap;
   returnedFromFormNotice: string | null;
-  lastSavedAt: string | null;
-  draftFeedback: { type: 'success' | 'error'; message: string } | null;
-  hasAnyProgress: boolean;
   onDismissNotice: () => void;
   onSelectCategory: (categoryId: InstitutionCategory['id']) => void;
   onSelectAppType: (appType: AppTypeFilter) => void;
+  onSelectAlliedSubType: (subType: string) => void;
   onToggleExpandItem: (itemId: string) => void;
   onToggleCondition: (conditionId: string) => void;
   onToggleAllSubConditions: (
@@ -70,10 +69,6 @@ interface ChecklistWorkspaceProps {
   onClearItem: (conditionIds: string[]) => void;
   onOpenFormForCategory: (categoryId: InstitutionCategory['id']) => void;
   onLaunchGuidedForm: (payload: GuidedFormLaunchPayload) => void;
-  onSaveDraft: () => void;
-  onExportDraft: () => void;
-  onImportDraftFile: (file: File) => void;
-  onDismissDraftFeedback: () => void;
   // 第二版「情況判斷（LLM）」所需 AI 設定與人工確認後之適用性標記狀態
   apiKey: string;
   model: string;
@@ -100,25 +95,20 @@ export function ChecklistWorkspace({
   categories,
   selectedCategoryId,
   selectedAppType,
+  selectedAlliedSubType,
   expandedItemIds,
   checkedMap,
   returnedFromFormNotice,
-  lastSavedAt,
-  draftFeedback,
-  hasAnyProgress,
   onDismissNotice,
   onSelectCategory,
   onSelectAppType,
+  onSelectAlliedSubType,
   onToggleExpandItem,
   onToggleCondition,
   onToggleAllSubConditions,
   onClearItem,
   onOpenFormForCategory,
   onLaunchGuidedForm,
-  onSaveDraft,
-  onExportDraft,
-  onImportDraftFile,
-  onDismissDraftFeedback,
   apiKey,
   model,
   serverStatus,
@@ -128,7 +118,6 @@ export function ChecklistWorkspace({
   onOpenAiSettings,
 }: ChecklistWorkspaceProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [subTypeFilter, setSubTypeFilter] = useState<string>('all');
   const [onlyConfirmedApplicable, setOnlyConfirmedApplicable] = useState(false);
   // 預設將診所開業第 2 條「診所設立（變更）申請自評表」次級檢核向下展開，亦可手動收合
   const [expandedSubConditionIds, setExpandedSubConditionIds] = useState<
@@ -147,22 +136,48 @@ export function ChecklistWorkspace({
   const activeCategory =
     categories.find((cat) => cat.id === selectedCategoryId) ?? categories[0];
 
+  const showAlliedSubFilter = activeCategory?.id === 'allied';
+  // 醫事機構細分僅呈現 10 類機構，不顯示「全部醫事機構」與「共通項目」，共通項目直接納入各機構顯示
+  const alliedSubOptions =
+    activeCategory?.id === 'allied' && activeCategory.subTypes?.length
+      ? activeCategory.subTypes
+      : [
+          '醫事檢驗所',
+          '醫事放射所',
+          '驗光所',
+          '物理治療所',
+          '職能治療所',
+          '語言治療所',
+          '聽力所',
+          '牙體技術所',
+          '鑲牙所',
+          '居家呼吸照護所',
+        ];
+  const effectiveAlliedSubType = alliedSubOptions.includes(selectedAlliedSubType)
+    ? selectedAlliedSubType
+    : alliedSubOptions[0];
+
+  const matchesAlliedSubType = (subType?: string) =>
+    !showAlliedSubFilter ||
+    subType === effectiveAlliedSubType ||
+    subType === '共通項目';
+
+  // 醫事機構檢核畫面右上角統計對應目前所選單一機構（含其專屬項目與共通項目）
   const categoryStats = activeCategory
-    ? getCategoryProgress(activeCategory, checkedMap)
+    ? showAlliedSubFilter
+      ? getCategoryProgress(
+          {
+            ...activeCategory,
+            items: activeCategory.items.filter((item) =>
+              matchesAlliedSubType(item.subType),
+            ),
+          },
+          checkedMap,
+        )
+      : getCategoryProgress(activeCategory, checkedMap)
     : { completed: 0, total: 0, percentage: 0, isComplete: false };
 
-  const showAlliedSubFilter = activeCategory?.id === 'allied';
-  const alliedSubOptions = [
-    'all',
-    '共通項目',
-    '醫事檢驗所',
-    '醫事放射所',
-    '驗光所',
-    '物理治療所',
-    '職能治療所',
-  ];
-
-  // 依據目前選擇的機構類別與階段篩選組裝既有條件清單，供「情況判斷」送交後端比對（不增刪既有條件）
+  // 依據目前選擇的機構類別、細分類別與階段篩選組裝既有條件清單，供「情況判斷」送交後端比對（不增刪既有條件）
   const assessmentScopeItems = activeCategory
     ? activeCategory.items.filter((item) => {
         if (
@@ -171,11 +186,7 @@ export function ChecklistWorkspace({
         ) {
           return false;
         }
-        if (
-          showAlliedSubFilter &&
-          subTypeFilter !== 'all' &&
-          item.subType !== subTypeFilter
-        ) {
+        if (!matchesAlliedSubType(item.subType)) {
           return false;
         }
         return true;
@@ -201,34 +212,42 @@ export function ChecklistWorkspace({
     (id) => Boolean(applicabilityMap[id]),
   ).length;
 
+  const APP_TYPE_ORDER: Record<ApplicationType, number> = {
+    開業: 0,
+    變更: 1,
+    歇業: 2,
+  };
+
   const visibleItems = activeCategory
-    ? activeCategory.items.filter((item) => {
-        if (
-          selectedAppType !== 'all' &&
-          item.applicationType !== selectedAppType
-        ) {
-          return false;
-        }
-        if (
-          showAlliedSubFilter &&
-          subTypeFilter !== 'all' &&
-          item.subType !== subTypeFilter
-        ) {
-          return false;
-        }
-        if (
-          onlyConfirmedApplicable &&
-          !item.conditions.some(
-            (cond) => applicabilityMap[cond.id]?.status === '適用',
-          )
-        ) {
-          return false;
-        }
-        if (statusFilter === 'all') return true;
-        const itemStats = getItemProgress(item, checkedMap);
-        if (statusFilter === 'completed') return itemStats.isComplete;
-        return !itemStats.isComplete;
-      })
+    ? activeCategory.items
+        .filter((item) => {
+          if (
+            selectedAppType !== 'all' &&
+            item.applicationType !== selectedAppType
+          ) {
+            return false;
+          }
+          if (!matchesAlliedSubType(item.subType)) {
+            return false;
+          }
+          if (
+            onlyConfirmedApplicable &&
+            !item.conditions.some(
+              (cond) => applicabilityMap[cond.id]?.status === '適用',
+            )
+          ) {
+            return false;
+          }
+          if (statusFilter === 'all') return true;
+          const itemStats = getItemProgress(item, checkedMap);
+          if (statusFilter === 'completed') return itemStats.isComplete;
+          return !itemStats.isComplete;
+        })
+        .sort(
+          (a, b) =>
+            APP_TYPE_ORDER[a.applicationType] -
+            APP_TYPE_ORDER[b.applicationType],
+        )
     : [];
 
   const handleConditionFormAction = (
@@ -280,18 +299,6 @@ export function ChecklistWorkspace({
           </button>
         </div>
       )}
-
-      {/* Progress Temporary Save Bar */}
-      <ProgressDraftBar
-        compact
-        lastSavedAt={lastSavedAt}
-        draftFeedback={draftFeedback}
-        hasAnyProgress={hasAnyProgress}
-        onSaveDraft={onSaveDraft}
-        onExportDraft={onExportDraft}
-        onImportDraftFile={onImportDraftFile}
-        onDismissFeedback={onDismissDraftFeedback}
-      />
 
       {/* Category & Application Type Selector Header */}
       <section
@@ -358,7 +365,6 @@ export function ChecklistWorkspace({
                 onClick={() => {
                   onSelectCategory(category.id);
                   setStatusFilter('all');
-                  setSubTypeFilter('all');
                   setOnlyConfirmedApplicable(false);
                 }}
                 className={`inline-flex min-h-[44px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg border px-4 py-2 text-base font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
@@ -387,7 +393,12 @@ export function ChecklistWorkspace({
           </span>
           {(['all', ...APPLICATION_TYPES] as const).map((typeKey) => {
             const active = selectedAppType === typeKey;
-            const label = typeKey === 'all' ? '全部階段' : `${typeKey}申請`;
+            const label =
+              typeKey === 'all'
+                ? '全部階段'
+                : typeKey === '歇業'
+                  ? '停／復／歇業'
+                  : `${typeKey}申請`;
             return (
               <button
                 key={typeKey}
@@ -412,19 +423,19 @@ export function ChecklistWorkspace({
               醫事機構細分：
             </span>
             {alliedSubOptions.map((sub) => {
-              const active = subTypeFilter === sub;
+              const active = effectiveAlliedSubType === sub;
               return (
                 <button
                   key={sub}
                   type="button"
-                  onClick={() => setSubTypeFilter(sub)}
+                  onClick={() => onSelectAlliedSubType(sub)}
                   className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-lg border px-3.5 py-2 text-base font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
                     active
                       ? 'border-teal-800 bg-teal-50 text-teal-900'
                       : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  {sub === 'all' ? '全部醫事機構' : sub}
+                  {sub}
                 </button>
               );
             })}
@@ -436,12 +447,8 @@ export function ChecklistWorkspace({
       {activeCategory && (
         <SituationAssessmentPanel
           categoryName={`${activeCategory.name}${
-            selectedAppType !== 'all' ? `・${selectedAppType}申請` : ''
-          }${
-            showAlliedSubFilter && subTypeFilter !== 'all'
-              ? `・${subTypeFilter}`
-              : ''
-          }`}
+            showAlliedSubFilter ? `・${effectiveAlliedSubType}` : ''
+          }${selectedAppType !== 'all' ? `・${selectedAppType}申請` : ''}`}
           conditions={assessmentConditions}
           apiKey={apiKey}
           model={model}
@@ -459,10 +466,13 @@ export function ChecklistWorkspace({
           <div className="space-y-0.5">
             <h2 className="text-xl font-bold text-slate-900">
               {activeCategory.name}
+              {showAlliedSubFilter ? `・${effectiveAlliedSubType}` : ''}
               {selectedAppType !== 'all' ? `・${selectedAppType}申請` : ''}
             </h2>
             <p className="text-base text-slate-600">
-              {activeCategory.description}
+              {showAlliedSubFilter
+                ? `已自動納入「${effectiveAlliedSubType}」專屬標準與醫事機構共通申請項目，可直接逐項檢核。`
+                : activeCategory.description}
             </p>
           </div>
 
@@ -523,21 +533,18 @@ export function ChecklistWorkspace({
             </p>
             <p className="mt-2 text-base text-slate-600">
               {statusFilter !== 'all' ||
-              subTypeFilter !== 'all' ||
               selectedAppType !== 'all' ||
               onlyConfirmedApplicable
                 ? '目前篩選條件下沒有相符的申辦項目，您可以重設篩選檢視全部項目。'
                 : '此機構類別目前未設定公開示範項目。'}
             </p>
             {(statusFilter !== 'all' ||
-              subTypeFilter !== 'all' ||
               selectedAppType !== 'all' ||
               onlyConfirmedApplicable) && (
               <button
                 type="button"
                 onClick={() => {
                   setStatusFilter('all');
-                  setSubTypeFilter('all');
                   setOnlyConfirmedApplicable(false);
                   onSelectAppType('all');
                 }}
@@ -581,7 +588,10 @@ export function ChecklistWorkspace({
                       </h3>
                       {item.subType && (
                         <span className="text-sm font-medium text-slate-500">
-                          · {item.subType}
+                          ·{' '}
+                          {showAlliedSubFilter && item.subType === '共通項目'
+                            ? `${effectiveAlliedSubType}（共通適用）`
+                            : item.subType}
                         </span>
                       )}
                       {itemStats.isComplete && (
@@ -734,14 +744,44 @@ export function ChecklistWorkspace({
                                     condition.note ||
                                     confirmed) && (
                                     <span className="block space-y-1 text-base leading-relaxed text-slate-600">
-                                      {condition.legalBasis && (
-                                        <span className="block text-slate-700">
-                                          <strong className="font-semibold text-slate-900">
-                                            補充說明（法規規定）：
-                                          </strong>
-                                          {condition.legalBasis}
-                                        </span>
-                                      )}
+                                      {condition.legalBasis && (() => {
+                                        const links = resolveLegalLinks(
+                                          condition.legalBasis,
+                                          condition.legalLinks,
+                                        );
+                                        return (
+                                          <span className="block space-y-1 text-slate-700">
+                                            <span className="block">
+                                              <strong className="font-semibold text-slate-900">
+                                                補充說明（法規規定）：
+                                              </strong>
+                                              {condition.legalBasis}
+                                            </span>
+                                            {links.length > 0 && (
+                                              <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                                                {links.map((link) => (
+                                                  <a
+                                                    key={`${condition.id}-${link.url}`}
+                                                    href={link.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    onClick={(e) =>
+                                                      e.stopPropagation()
+                                                    }
+                                                    className="inline-flex items-center gap-1 font-medium text-teal-800 underline decoration-teal-700/40 underline-offset-2 hover:text-teal-950 hover:decoration-teal-900"
+                                                  >
+                                                    <ExternalLink
+                                                      className="h-3.5 w-3.5 shrink-0"
+                                                      aria-hidden="true"
+                                                    />
+                                                    <span>{link.label}</span>
+                                                  </a>
+                                                ))}
+                                              </span>
+                                            )}
+                                          </span>
+                                        );
+                                      })()}
                                       {condition.note && (
                                         <span className="block text-slate-500">
                                           實務提示：{condition.note}
@@ -942,14 +982,44 @@ export function ChecklistWorkspace({
                                               {index + 1}-{subIdx + 1}. {sub.label}
                                             </span>
 
-                                            {sub.legalBasis && (
-                                              <span className="block text-sm leading-relaxed text-slate-700">
-                                                <strong className="font-semibold text-slate-900">
-                                                  標準與說明：
-                                                </strong>
-                                                {sub.legalBasis}
-                                              </span>
-                                            )}
+                                            {sub.legalBasis && (() => {
+                                              const subLinks = resolveLegalLinks(
+                                                sub.legalBasis,
+                                                sub.legalLinks,
+                                              );
+                                              return (
+                                                <span className="block space-y-1 text-sm leading-relaxed text-slate-700">
+                                                  <span className="block">
+                                                    <strong className="font-semibold text-slate-900">
+                                                      標準與說明：
+                                                    </strong>
+                                                    {sub.legalBasis}
+                                                  </span>
+                                                  {subLinks.length > 0 && (
+                                                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                                                      {subLinks.map((link) => (
+                                                        <a
+                                                          key={`${sub.id}-${link.url}`}
+                                                          href={link.url}
+                                                          target="_blank"
+                                                          rel="noopener noreferrer"
+                                                          onClick={(e) =>
+                                                            e.stopPropagation()
+                                                          }
+                                                          className="inline-flex items-center gap-1 font-medium text-teal-800 underline decoration-teal-700/40 underline-offset-2 hover:text-teal-950 hover:decoration-teal-900"
+                                                        >
+                                                          <ExternalLink
+                                                            className="h-3 w-3 shrink-0"
+                                                            aria-hidden="true"
+                                                          />
+                                                          <span>{link.label}</span>
+                                                        </a>
+                                                      ))}
+                                                    </span>
+                                                  )}
+                                                </span>
+                                              );
+                                            })()}
                                             {sub.note && (
                                               <span className="block text-sm leading-relaxed text-slate-500">
                                                 對照欄位：{sub.note}

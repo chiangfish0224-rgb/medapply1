@@ -8,6 +8,8 @@ import {
 import { Footer } from './components/Footer';
 import { HomeOverview } from './components/HomeOverview';
 import { LandingHome } from './components/LandingHome';
+import { SearchNavigationPayload } from './components/LandingSearchBar';
+import { ProgressDraftBar } from './components/ProgressDraftBar';
 import { RagQaWorkspace } from './components/RagQaWorkspace';
 import {
   ApplicabilityMap,
@@ -68,6 +70,11 @@ export default function App() {
   const [selectedAppType, setSelectedAppType] = useState<
     'all' | ApplicationType
   >(() => loadDraftMeta()?.lastAppType ?? 'all');
+  const [selectedAlliedSubType, setSelectedAlliedSubType] = useState<string>(
+    () =>
+      NANTOU_HEALTH_CATEGORIES.find((cat) => cat.id === 'allied')
+        ?.subTypes?.[0] ?? '醫事檢驗所',
+  );
   const [expandedItemIds, setExpandedItemIds] = useState<
     Record<string, boolean>
   >(() => {
@@ -187,6 +194,34 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleSearchNavigate = (payload: SearchNavigationPayload) => {
+    setSelectedCategoryId(payload.categoryId);
+    setSelectedAppType(payload.applicationType ?? 'all');
+    if (payload.categoryId === 'allied' && payload.subType) {
+      setSelectedAlliedSubType(payload.subType);
+    }
+    const category = NANTOU_HEALTH_CATEGORIES.find(
+      (cat) => cat.id === payload.categoryId,
+    );
+    const preferredItem =
+      category?.items.find((item) => {
+        const typeMatch =
+          !payload.applicationType ||
+          payload.applicationType === 'all' ||
+          item.applicationType === payload.applicationType;
+        const subMatch =
+          payload.categoryId !== 'allied' ||
+          !payload.subType ||
+          item.subType === payload.subType;
+        return typeMatch && subMatch;
+      }) ?? category?.items[0];
+    if (preferredItem) {
+      setExpandedItemIds((prev) => ({ ...prev, [preferredItem.id]: true }));
+    }
+    setActiveView('checklist');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleSelectItemFromOverview = (
     categoryId: InstitutionCategory['id'],
     itemId: string,
@@ -194,6 +229,15 @@ export default function App() {
   ) => {
     setSelectedCategoryId(categoryId);
     setSelectedAppType(applicationType);
+    if (categoryId === 'allied') {
+      const alliedCat = NANTOU_HEALTH_CATEGORIES.find(
+        (cat) => cat.id === 'allied',
+      );
+      const targetItem = alliedCat?.items.find((item) => item.id === itemId);
+      if (targetItem?.subType && targetItem.subType !== '共通項目') {
+        setSelectedAlliedSubType(targetItem.subType);
+      }
+    }
     setExpandedItemIds((prev) => ({ ...prev, [itemId]: true }));
     setPendingScrollItemId(itemId);
     setActiveView('checklist');
@@ -245,7 +289,9 @@ export default function App() {
     const resolvedSub =
       payload.subType && payload.subType !== '共通項目'
         ? payload.subType
-        : (category?.subTypes?.[0] ?? formData.subType);
+        : payload.categoryId === 'allied'
+          ? selectedAlliedSubType
+          : (category?.subTypes?.[0] ?? formData.subType);
     const defaultAssoc =
       DEFAULT_ASSOCIATION_BY_SUBTYPE[resolvedSub] ?? formData.associationName;
 
@@ -474,18 +520,11 @@ export default function App() {
           <LandingHome
             categories={NANTOU_HEALTH_CATEGORIES}
             checkedMap={checkedMap}
-            lastSavedAt={draftMeta?.savedAt ?? null}
-            draftFeedback={draftFeedback}
-            hasAnyProgress={hasAnyProgress}
             lastCategoryId={draftMeta?.lastCategoryId}
             onSelectCategory={handleSelectCategoryToChecklist}
-            onGoToOverview={() => handleNavigate('overview')}
+            onSearchNavigate={handleSearchNavigate}
             onGoToQa={() => handleNavigate('qa')}
             onGoToForm={() => handleNavigate('form')}
-            onSaveDraft={handleSaveDraft}
-            onExportDraft={handleExportDraft}
-            onImportDraftFile={handleImportDraftFile}
-            onDismissDraftFeedback={() => setDraftFeedback(null)}
           />
         )}
 
@@ -505,25 +544,20 @@ export default function App() {
             categories={NANTOU_HEALTH_CATEGORIES}
             selectedCategoryId={selectedCategoryId}
             selectedAppType={selectedAppType}
+            selectedAlliedSubType={selectedAlliedSubType}
             expandedItemIds={expandedItemIds}
             checkedMap={checkedMap}
             returnedFromFormNotice={returnedFromFormNotice}
-            lastSavedAt={draftMeta?.savedAt ?? null}
-            draftFeedback={draftFeedback}
-            hasAnyProgress={hasAnyProgress}
             onDismissNotice={() => setReturnedFromFormNotice(null)}
             onSelectCategory={handleSelectCategoryInChecklist}
             onSelectAppType={setSelectedAppType}
+            onSelectAlliedSubType={setSelectedAlliedSubType}
             onToggleExpandItem={handleToggleExpandItem}
             onToggleCondition={handleToggleCondition}
             onToggleAllSubConditions={handleToggleAllSubConditions}
             onClearItem={handleClearItem}
             onOpenFormForCategory={handleOpenFormForCategory}
             onLaunchGuidedForm={handleLaunchGuidedForm}
-            onSaveDraft={handleSaveDraft}
-            onExportDraft={handleExportDraft}
-            onImportDraftFile={handleImportDraftFile}
-            onDismissDraftFeedback={() => setDraftFeedback(null)}
             apiKey={aiSettings.apiKey}
             model={aiSettings.model}
             serverStatus={aiServerStatus}
@@ -556,6 +590,19 @@ export default function App() {
             onCancelReturn={handleCancelReturnToChecklist}
           />
         )}
+
+        {/* 所有頁面統一置於下方之「進度暫存」管理區（列印申請書時自動隱藏） */}
+        <div className="no-print mt-10">
+          <ProgressDraftBar
+            lastSavedAt={draftMeta?.savedAt ?? null}
+            draftFeedback={draftFeedback}
+            hasAnyProgress={hasAnyProgress}
+            onSaveDraft={handleSaveDraft}
+            onExportDraft={handleExportDraft}
+            onImportDraftFile={handleImportDraftFile}
+            onDismissFeedback={() => setDraftFeedback(null)}
+          />
+        </div>
       </main>
 
       <Footer hasAnyProgress={hasAnyProgress} onResetAll={handleResetAll} />

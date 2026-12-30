@@ -62,9 +62,15 @@ export function ApplicationFormGuide({
   const selectedCategoryObj =
     categories.find((c) => c.id === formData.category) ?? categories[1];
   const subTypeOptions = selectedCategoryObj?.subTypes ?? ['一般'];
+  const isFeeExemptPurpose =
+    formData.applicationPurpose === '歇業申請' ||
+    formData.applicationPurpose === '停業申請' ||
+    formData.applicationPurpose === '復業申請';
   const fees = calculateLicenseFees(
     formData.practitionerCount,
     formData.applicationPurpose,
+    formData.category,
+    formData.hospitalBedTier,
   );
 
   const updateField = <K extends keyof ApplicationFormData>(
@@ -339,8 +345,9 @@ export function ApplicationFormGuide({
                   >
                     <option value="新設立開業登記">新設立開業登記</option>
                     <option value="登記事項變更">登記事項變更</option>
-                    <option value="歇業申請">歇業申請</option>
-                    <option value="復業申請">復業申請</option>
+                    <option value="停業申請">停業申請（免規費）</option>
+                    <option value="復業申請">復業申請（免規費）</option>
+                    <option value="歇業申請">歇業申請（免規費）</option>
                   </select>
                 </label>
 
@@ -451,8 +458,9 @@ export function ApplicationFormGuide({
                   步驟 2：負責人資料與執業規費試算
                 </h2>
                 <p className="text-base text-slate-600">
-                  開業／變更須先加入所在地醫事公會並辦理人員執業登記（開業執照
-                  1,000 元、執業執照每位 300 元）；歇業免收規費但須繳回執照正本。
+                  開業／變更須先加入所在地醫事公會並辦理人員執業登記（診所／醫事／護理機構開業執照
+                  1,000 元、醫院一般病床 100 床以下 1,500 元／100 床以上 2,000
+                  元、執業執照每位 300 元）；停／復／歇業免收規費。
                 </p>
               </div>
 
@@ -548,20 +556,52 @@ export function ApplicationFormGuide({
                 </label>
               </div>
 
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                {formData.category === 'hospital' && !isFeeExemptPurpose && (
+                  <label className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-3">
+                    <span className="text-base font-semibold text-slate-900">
+                      醫院一般病床總床數級距（影響開業執照規費）
+                    </span>
+                    <select
+                      value={formData.hospitalBedTier ?? 'under100'}
+                      onChange={(e) =>
+                        updateField(
+                          'hospitalBedTier',
+                          e.target.value as 'under100' | 'over100',
+                        )
+                      }
+                      className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-teal-700 focus:outline-none"
+                    >
+                      <option value="under100">100 床以下（NT$1,500）</option>
+                      <option value="over100">100 床以上（NT$2,000）</option>
+                    </select>
+                  </label>
+                )}
+
                 <label className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <span className="block text-base font-semibold text-slate-900">
                       {formData.applicationPurpose === '歇業申請'
                         ? '須同步辦理執業執照註銷之醫事人員總數'
-                        : '預計辦理執業登記／異動之醫事人員總數（含負責人）'}
+                        : isFeeExemptPurpose
+                          ? '本案涉及停／復業登記之醫事人員總數'
+                          : '預計辦理執業登記／異動之醫事人員總數（含負責人）'}
                     </span>
                     <span className="text-base text-slate-600">
-                      {formData.applicationPurpose === '歇業申請' ? (
-                        <>歇業申報免收規費（應繳回開業及全體執業執照正本）</>
+                      {isFeeExemptPurpose ? (
+                        <>
+                          {formData.applicationPurpose}免收規費
+                          {formData.applicationPurpose === '歇業申請'
+                            ? '（應繳回開業及全體執業執照正本）'
+                            : '（須檢附公會異動證明與對應申請書）'}
+                        </>
                       ) : (
                         <>
-                          規費試算：開業執照 NT$1,000 ＋ 執業執照{' '}
+                          規費試算：開業執照{' '}
+                          <strong className="font-tabular text-slate-900">
+                            NT${fees.institutionFee.toLocaleString()}
+                          </strong>{' '}
+                          ＋ 執業執照{' '}
                           <strong className="font-tabular text-slate-900">
                             NT${fees.practitionerFeeTotal.toLocaleString()}
                           </strong>{' '}
@@ -954,7 +994,7 @@ export function ApplicationFormGuide({
                       執業人數／費
                     </th>
                     <td className="font-tabular border border-slate-400 px-2.5 py-2">
-                      {formData.applicationPurpose === '歇業申請'
+                      {isFeeExemptPurpose
                         ? `${formData.practitionerCount} 名（免收規費）`
                         : `${formData.practitionerCount} 名（共 NT$${fees.totalFee.toLocaleString()}）`}
                     </td>
